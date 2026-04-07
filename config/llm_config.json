@@ -1,0 +1,15 @@
+{
+  "openai": {
+    "api_key": "your-openai-api-key-here",
+    "model": "gpt-5.4",
+    "base_url": "https://api.openai.com/v1"
+  },
+  "anthropic": {
+    "api_key": "your-anthropic-api-key-here",
+    "model": "claude-opus-4.6"
+  },
+  "ollama": {
+    "model": "llama4",
+    "base_url": "http://localhost:11434"
+  }
+}

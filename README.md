@@ -1,2 +1,473 @@
-# sparrow-kar-knowledge
+# 个人知识库管理系统
+
 一个轻量级的 Python CLI 工具，使用 LLM 作为"图书管理员"，自动整理、关联和管理个人知识库。
+
+## 🌟 特性
+
+- ✅ **完全自动化**：用户只需采集素材和提问，其他由 AI 完成
+- ✅ **多种 LLM 后端**：支持 OpenAI, Anthropic Claude, 本地 Ollama
+- ✅ **智能搜索**：倒排索引快速定位相关内容
+- ✅ **健康检查**：自动检测 wiki 中的问题（断链、孤立页面等）
+- ✅ **闭环知识流**：采集 → 整理 → 问答 → 演化
+- ✅ **可视化**：所有文件使用 Markdown，支持 Obsidian/VS Code
+
+## 📦 项目结构
+
+```
+知识库/
+├── KNOWLEDGE_BASE.md          # 知识库配置和规则（用户编辑）
+├── raw/                       # 原始素材（LLM 只读）
+│   ├── article1.md
+│   ├── paper2.txt
+│   └── ...
+├── wiki/                      # AI 维护的知识网络
+│   ├── INDEX.md              # 总目录（自动生成）
+│   ├── INDEX.json            # 索引数据（自动生成）
+│   ├── 概念1.md
+│   ├── 概念2.md
+│   └── ...
+├── outputs/                   # 问答与分析结果
+│   ├── 20250218_1432_问题.md
+│   └── ...
+├── logs/                      # 系统日志
+└── wiki_backup/               # Wiki 备份
+```
+
+## 🚀 快速开始
+
+### 1. 初始化知识库
+
+```bash
+python kb.py init ~/my_knowledge --name "我的知识库"
+cd ~/my_knowledge
+```
+
+### 2. 添加原始素材
+
+将你的文章、笔记、PDF 等放入 `raw/` 目录：
+
+```
+raw/
+├── Python异步编程.md
+├── 设计模式.txt
+└── ...
+```
+
+### 3. 配置 LLM
+
+创建 `config/llm_config.json` 文件配置 LLM 参数：
+
+```json
+{
+  "openai": {
+    "api_key": "your-openai-api-key-here",
+    "model": "gpt-5.4",
+    "base_url": "https://api.openai.com/v1"
+  },
+  "anthropic": {
+    "api_key": "your-anthropic-api-key-here",
+    "model": "claude-opus-4.6"
+  },
+  "ollama": {
+    "model": "llama4",
+    "base_url": "http://localhost:11434"
+  }
+}
+```
+
+> 💡 **自定义 API 地址**：如果使用代理服务或兼容 OpenAI 的本地部署，可以修改 `base_url` 字段。
+
+或者设置环境变量（向后兼容）：
+
+```bash
+export OPENAI_API_KEY="sk-..."
+```
+
+### 4. 构建 Wiki
+
+使用 LLM 将原始素材组织成结构化知识网络：
+
+```bash
+python kb.py build --backend openai
+```
+
+### 4. 提问与搜索
+
+```bash
+# 提问
+python kb.py ask "如何在 Python 中使用异步编程?"
+
+# 搜索
+python kb.py search "异步编程 Coroutine"
+```
+
+### 5. 健康检查
+
+检查 wiki 的质量和一致性：
+
+```bash
+python kb.py health --backend openai --fix
+```
+
+## 📖 完整命令参考
+
+### init - 初始化知识库
+
+```bash
+python kb.py init [路径] \
+  --name "知识库名称" \
+  --description "知识库描述" \
+  --topics "主题1" "主题2" "主题3"
+```
+
+**选项**：
+- `path`: 目标目录（默认：当前目录）
+- `--name`: 知识库标题
+- `--description`: 知识库描述
+- `--topics`: 关注的子方向（多个）
+
+**输出**：
+- `KNOWLEDGE_BASE.md` - 知识库配置文件
+- `wiki/INDEX.md` - 空索引
+- `raw/`, `wiki/`, `outputs/`, `logs/`, `wiki_backup/` 目录
+
+---
+
+### build - 全量构建 Wiki
+
+从原始素材构建完整的知识网络。
+
+```bash
+python kb.py build \
+  --path . \
+  --backend openai \
+  --clean
+```
+
+**选项**：
+- `--path`: 知识库路径（默认：当前目录）
+- `--backend`: LLM 后端：`openai`（默认）、`anthropic`、`ollama`
+- `--clean`: 构建前清空现有 wiki（会自动备份）
+
+**输出**：
+- `wiki/` 下的 `.md` 文件（每个概念一个）
+- `wiki/INDEX.md` - 更新的总目录
+- `wiki/INDEX.json` - 索引元数据
+
+---
+
+### update - 增量更新 Wiki
+
+扫描原始文件变化，增量更新 wiki（节省 token）。
+
+```bash
+python kb.py update --path . --backend openai
+```
+
+**选项**：
+- `--path`: 知识库路径
+- `--backend`: LLM 后端
+
+---
+
+### ask - 提问与问答
+
+使用知识库回答问题。
+
+```bash
+python kb.py ask "你的问题" \
+  --path . \
+  --backend openai \
+  --output markdown \
+  --no-save
+```
+
+**选项**：
+- `question`: 问题内容（必需）
+- `--path`: 知识库路径
+- `--backend`: LLM 后端
+- `-o, --output`: 输出格式：`markdown`（默认）、`marp`、`json`
+- `--no-save`: 不保存到 `outputs/` 目录
+
+**工作流程**：
+1. 搜索相关页面（使用倒排索引）
+2. LLM 精选最相关的 3-5 个页面
+3. 生成答案并保存到 `outputs/`
+
+---
+
+### search - 快速搜索
+
+在 wiki 中搜索关键词（不调用 LLM，速度快）。
+
+```bash
+python kb.py search "Python 异步编程"
+```
+
+**输出**：
+- 匹配的页面列表
+- 每个页面的摘要和相关性评分
+
+---
+
+### health - 健康检查
+
+检查 wiki 的质量问题。
+
+```bash
+python kb.py health \
+  --path . \
+  --backend openai \
+  --fix
+```
+
+**检查项**：
+1. 💔 **断链检测** - 引用了不存在的页面
+2. 🏚️ **孤立页面** - 没有被其他页面引用
+3. 📝 **缺少摘要** - 页面缺少开头的摘要段落
+4. 🔄 **重复内容** - 相似或重复的页面内容
+
+**输出**：
+- `wiki/HEALTH_REPORT.md` - 可读格式的报告
+- `wiki/HEALTH_REPORT.json` - 结构化数据
+
+**选项**：
+- `--fix`: 尝试自动修复检测到的问题
+
+---
+
+### archive - 归档输出
+
+将 `outputs/` 中的优质回答合并到 wiki。
+
+```bash
+python kb.py archive --path .
+```
+
+*注：此功能开发中*
+
+## 🔌 LLM 后端配置
+
+### OpenAI
+
+```bash
+export OPENAI_API_KEY="sk-..."
+python kb.py build --backend openai
+```
+
+### Anthropic Claude
+
+```bash
+export ANTHROPIC_API_KEY="sk-ant-..."
+python kb.py build --backend anthropic
+```
+
+### 本地 Ollama
+
+```bash
+# 启动 Ollama 服务（默认: http://localhost:11434）
+ollama serve
+
+# 在另一个终端运行
+python kb.py build --backend ollama
+```
+
+## 📊 Wiki 页面格式
+
+系统生成的 wiki 页面遵循以下格式：
+
+```markdown
+# 概念名称
+
+> 摘要：2-3 句话概括核心内容。
+
+## 来源
+- [[原始文件名]]
+- [外部链接](url)
+
+## 核心内容
+
+### 小标题
+
+页面内容...
+
+## 相关概念
+
+- [[相关页面1]]
+- [[相关页面2]]
+
+## 讨论与疑问
+
+（问答结果可能被添加到这里）
+```
+
+## 🧪 演示
+
+运行演示脚本查看系统完整功能：
+
+```bash
+python demo.py
+```
+
+这将：
+1. 创建临时知识库
+2. 添加示例文件
+3. 构建 wiki
+4. 执行搜索
+5. 运行健康检查
+6. 演示问答功能
+
+## 🏗️ 系统架构
+
+| 模块 | 职责 |
+|------|------|
+| `kb.py` | CLI 入口和命令路由 |
+| `config.py` | 全局配置和常数 |
+| `file_ops.py` | 文件系统操作 |
+| `llm_client.py` | LLM 后端抽象（OpenAI, Anthropic, Ollama） |
+| `wiki_manager.py` | Wiki 页面管理和模板 |
+| `builder.py` | Build/Update 逻辑 |
+| `qa.py` | 问答系统 |
+| `search_engine.py` | 倒排索引搜索 |
+| `health.py` | 健康检查 |
+| `output_formatter.py` | 输出格式化（Markdown, MARP, JSON） |
+
+## 📝 工作流程示例
+
+### 全量构建流程
+
+```
+raw/*.md → 扫描所有文件
+    ↓
+    → LLM 聚类分析
+    ↓
+    → 生成 wiki 页面
+    ↓
+    → 更新 INDEX.md 和 INDEX.json
+    ↓
+    → 完成！
+```
+
+### 问答流程
+
+```
+用户问题 → 搜索引擎（关键词匹配）
+    ↓
+    → LLM 精选相关页面（3-5 个）
+    ↓
+    → 读取完整页面内容
+    ↓
+    → LLM 生成答案
+    ↓
+    → 保存到 outputs/
+```
+
+## 🛡️ 安全与限制
+
+- ✅ 自动备份 wiki 到 `wiki_backup/`
+- ✅ LLM 写操作前自动备份
+- ✅ 操作日志记录到 `logs/`
+- ✅ 频率控制和 Token 用量统计
+- ✅ LLM 对 `raw/` 只读，无法修改原始文件
+
+## 🤝 集成 Obsidian
+
+本项目的 wiki 完全兼容 Obsidian，可以：
+
+1. 在 Obsidian 中打开 wiki 目录
+2. 使用 `[[链接]]` 进行笔记链接
+3. 查看自动生成的关系图
+4. 在 Obsidian 中编辑和扩展 wiki
+
+## 📦 依赖
+
+**核心依赖**：
+- Python 3.10+
+- pathlib, argparse, logging, json（标准库）
+
+**可选依赖**（取决于使用的 LLM 后端）：
+- `openai` - 用于 OpenAI API
+- `anthropic` - 用于 Anthropic API
+- `requests` - 用于 Ollama
+
+安装依赖：
+
+```bash
+# OpenAI
+pip install openai
+
+# Anthropic
+pip install anthropic
+
+# Ollama（需要 requests）
+pip install requests
+```
+
+## 🐛 故障排除
+
+### 找不到 API Key
+
+```
+❌ 缺少 OPENAI_API_KEY 环境变量
+```
+
+**解决**：
+```bash
+export OPENAI_API_KEY="sk-..."
+```
+
+### Build 失败
+
+检查：
+- `raw/` 目录是否有文件
+- LLM API 是否可用
+- 日志文件：`logs/` 目录
+
+### 搜索结果为空
+
+- 确保已运行 `build` 或 `update`
+- 检查 `wiki/` 目录是否有 `.md` 文件
+- 尝试使用不同的关键词
+
+## 📚 更多示例
+
+### 创建学习笔记库
+
+```bash
+python kb.py init ~/study --name "学习笔记"
+# 添加各课程笔记到 raw/
+python kb.py build --backend openai
+python kb.py ask "总结本周学习内容"
+```
+
+### 构建研究资料库
+
+```bash
+python kb.py init ~/research --name "研究资料库"
+# 将论文、文章放入 raw/
+python kb.py build --backend anthropic
+python kb.py health --fix  # 检查一致性
+```
+
+### 团队知识管理
+
+```bash
+# 在共享驱动器上初始化
+python kb.py init /shared/team_kb --name "团队知识库"
+# 团队成员各自提交资料
+# 定期运行 health 检查质量
+python kb.py health --backend openai
+```
+
+## 📄 许可证
+
+MIT License
+
+## 🙏 致谢
+
+项目灵感来自 Andrej Karpathy 的 [LLM 管理 Wiki](https://github.com/karpathy/LLM-wiki) 思想。
+
+---
+
+**Made with ❤️ for knowledge lovers**
+
