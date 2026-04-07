@@ -1,7 +1,7 @@
 from pathlib import Path
 
-from config import INDEX_FILE, KNOWLEDGE_BASE_FILE, WIKI_DIR_NAME, DEFAULT_TOPICS
-from file_ops import write_text
+from .constants import DEFAULT_TOPICS, INDEX_FILE, KNOWLEDGE_BASE_FILE, WIKI_DIR_NAME
+from .file_ops import write_text
 
 
 def knowledge_base_template(title: str, description: str, topics: list[str]) -> str:

@@ -1,7 +1,14 @@
 from pathlib import Path
 from typing import Iterable
 
-from config import BACKUP_DIR_NAME, LOGS_DIR_NAME, OUTPUTS_DIR_NAME, RAW_DIR_NAME, WIKI_DIR_NAME
+from .constants import (
+    BACKUP_DIR_NAME,
+    CONFIG_DIR_NAME,
+    LOGS_DIR_NAME,
+    OUTPUTS_DIR_NAME,
+    RAW_DIR_NAME,
+    WIKI_DIR_NAME,
+)
 
 
 def make_dir(path: Path) -> None:
@@ -10,7 +17,7 @@ def make_dir(path: Path) -> None:
 
 def init_workspace(root: Path) -> None:
     root.mkdir(parents=True, exist_ok=True)
-    for name in [RAW_DIR_NAME, WIKI_DIR_NAME, OUTPUTS_DIR_NAME, LOGS_DIR_NAME, BACKUP_DIR_NAME]:
+    for name in [RAW_DIR_NAME, WIKI_DIR_NAME, OUTPUTS_DIR_NAME, LOGS_DIR_NAME, BACKUP_DIR_NAME, CONFIG_DIR_NAME]:
         make_dir(root / name)
 
     for folder in [RAW_DIR_NAME, WIKI_DIR_NAME, OUTPUTS_DIR_NAME, LOGS_DIR_NAME, BACKUP_DIR_NAME]:

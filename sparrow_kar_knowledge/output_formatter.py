@@ -1,8 +1,8 @@
 from pathlib import Path
 from datetime import datetime
 
-from config import OUTPUTS_DIR_NAME
-from file_ops import write_text
+from .constants import OUTPUTS_DIR_NAME
+from .file_ops import write_text
 
 
 class OutputFormatter:

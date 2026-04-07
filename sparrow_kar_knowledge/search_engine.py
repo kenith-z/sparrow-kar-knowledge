@@ -2,12 +2,14 @@ import json
 import re
 from collections import defaultdict
 from pathlib import Path
-from typing import Optional
 import logging
-from config import WIKI_DIR_NAME, INDEX_FILE
-from file_ops import read_text, write_text
+
+from .constants import HEALTH_REPORT_JSON_FILE, HEALTH_REPORT_MD_FILE, INDEX_FILE, INDEX_JSON_FILE, WIKI_DIR_NAME
+from .file_ops import read_text
 
 logger = logging.getLogger(__name__)
+
+
 class SearchEngine:
     """简单的倒排索引搜索引擎"""
     
@@ -29,7 +31,7 @@ class SearchEngine:
         self.page_keywords.clear()
         
         # 读取 INDEX.json（如果存在）以获取摘要和关键词
-        index_json_path = wiki_dir / 'INDEX.json'
+        index_json_path = wiki_dir / INDEX_JSON_FILE
         if index_json_path.exists():
             try:
                 index_data = json.loads(read_text(index_json_path))
@@ -55,7 +57,13 @@ class SearchEngine:
         
         # 扫描所有 wiki 页面文件（不包括 INDEX 文件）
         for page_file in wiki_dir.iterdir():
-            if page_file.is_file() and page_file.name not in [INDEX_FILE, 'INDEX.json', 'HEALTH_REPORT.md', 'HEALTH_REPORT.json', '.gitkeep']:
+            if page_file.is_file() and page_file.name not in [
+                INDEX_FILE,
+                INDEX_JSON_FILE,
+                HEALTH_REPORT_MD_FILE,
+                HEALTH_REPORT_JSON_FILE,
+                '.gitkeep',
+            ]:
                 page_name = page_file.name
                 try:
                     content = read_text(page_file)
@@ -125,7 +133,6 @@ class SearchEngine:
     def search(self, query: str, limit: int = 10) -> list[dict]:
         """搜索页面"""
         query_words = self._tokenize(query)
-        print(f"DEBUG: Query '{query}' tokenized to: {query_words}")  # 调试输出
         
         # 找出匹配度最高的页面
         page_scores: dict[str, int] = defaultdict(int)

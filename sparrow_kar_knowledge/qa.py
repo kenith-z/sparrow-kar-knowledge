@@ -1,11 +1,11 @@
 from pathlib import Path
 import logging
 
-from llm_client import LLMClient
-from search_engine import SearchEngine
-from output_formatter import OutputFormatter
-from file_ops import read_text
-from config import WIKI_DIR_NAME
+from .constants import WIKI_DIR_NAME
+from .file_ops import read_text
+from .llm_client import LLMClient
+from .output_formatter import OutputFormatter
+from .search_engine import SearchEngine
 
 
 logger = logging.getLogger(__name__)
@@ -20,7 +20,12 @@ class QASystem:
         self.search_engine = SearchEngine(root)
         self.wiki_dir = root / WIKI_DIR_NAME
 
-    def answer_question(self, question: str, format_type: str = 'markdown', save: bool = True) -> tuple[str, Path]:
+    def answer_question(
+        self,
+        question: str,
+        format_type: str = 'markdown',
+        save: bool = True,
+    ) -> tuple[str, Path | None]:
         """回答问题"""
         logger.info(f'处理问题: {question}')
         
@@ -53,13 +58,20 @@ class QASystem:
         relevant_pages = {}
         for result in search_results:
             page_name = result['page']
-            page_path = self.wiki_dir / page_name
-            if page_path.exists():
+            candidate_paths = [self.wiki_dir / page_name]
+            if not Path(page_name).suffix:
+                candidate_paths.append(self.wiki_dir / f'{page_name}.md')
+
+            for page_path in candidate_paths:
+                if not page_path.exists():
+                    continue
+
                 try:
                     page_content = read_text(page_path)
                     relevant_pages[page_name] = page_content[:2000]  # 限制长度
+                    break
                 except Exception as e:
-                    logger.warning(f'读取页面 {page_name} 失败: {e}')
+                    logger.warning(f'读取页面 {page_path.name} 失败: {e}')
         
         # 构建 prompt
         context_text = '\n\n'.join(

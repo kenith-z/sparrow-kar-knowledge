@@ -5,22 +5,16 @@
 """
 
 import json
-import sys
 from pathlib import Path
-import tempfile
-import shutil
+from uuid import uuid4
 
-# 添加项目目录到 Python 路径
-project_dir = Path(__file__).parent
-sys.path.insert(0, str(project_dir))
-
-from llm_client import LLMClient
-from builder import WikiBuilder
-from qa import QASystem
-from health import HealthChecker
-from search_engine import SearchEngine
-from file_ops import write_text, init_workspace
-from wiki_manager import initialize_knowledge_base
+from sparrow_kar_knowledge.builder import WikiBuilder
+from sparrow_kar_knowledge.file_ops import init_workspace, write_text
+from sparrow_kar_knowledge.health import HealthChecker
+from sparrow_kar_knowledge.llm_client import LLMClient
+from sparrow_kar_knowledge.qa import QASystem
+from sparrow_kar_knowledge.search_engine import SearchEngine
+from sparrow_kar_knowledge.wiki_manager import initialize_knowledge_base
 
 
 class MockLLMClient(LLMClient):
@@ -72,97 +66,98 @@ class MockLLMClient(LLMClient):
 
 def demo_workflow():
     """演示完整工作流程"""
+    demo_temp_root = Path(__file__).resolve().parent / '.demo_tmp'
+    demo_temp_root.mkdir(parents=True, exist_ok=True)
     
     print('=' * 60)
-    print('🚀 个人知识库管理系统 - 功能演示')
+    print('个人知识库管理系统 - 功能演示')
     print('=' * 60)
     print()
     
     # 1. 创建临时知识库
-    print('📁 [步骤 1] 初始化知识库...')
-    with tempfile.TemporaryDirectory() as tmpdir:
-        kb_root = Path(tmpdir)
-        
-        init_workspace(kb_root)
-        initialize_knowledge_base(kb_root, 'Python 学习库', 'Python 相关技术知识库', [
-            'Python 基础与进阶',
-            '异步编程',
-            '框架与工具'
-        ])
-        print(f'✅ 知识库已初始化到: {kb_root}')
-        print()
-        
-        # 2. 添加原始素材
-        print('📝 [步骤 2] 添加原始素材...')
-        raw_dir = kb_root / 'raw'
-        
-        sample_files = {
-            '异步编程入门.md': '# Python 异步编程\n\nasync/await 是现代 Python 编程的重要特性，允许在单个线程中处理多个并发操作。',
-            '装饰器指南.md': '# Python 装饰器\n\n装饰器通过高阶函数实现代码重用和功能扩展，是 Python 中的重要设计模式。',
-            'FastAPI教程.md': '# FastAPI 框架\n\nFastAPI 提供了高性能的异步 Web 框架，适合构建现代 API 服务。',
-            'Pandas数据清洗.md': '# Pandas 数据处理\n\nPandas 是数据科学中的必备工具，提供了强大的数据清洗和转换功能。'
-        }
-        
-        for filename, content in sample_files.items():
-            write_text(raw_dir / filename, content)
-        print(f'✅ 已添加 {len(sample_files)} 个原始文件')
-        print()
-        
-        # 3. 构建 Wiki
-        print('🔨 [步骤 3] 使用 LLM 构建 Wiki...')
-        llm_client = MockLLMClient()
-        builder = WikiBuilder(kb_root, llm_client)
-        builder.build_full(clean=True)
-        print('✅ Wiki 构建完成')
-        print()
-        
-        # 4. 搜索功能演示
-        print('🔍 [步骤 4] 测试搜索功能...')
-        search_engine = SearchEngine(kb_root)
-        results = search_engine.search('异步', limit=3)
-        
-        if results:
-            print(f'找到 {len(results)} 个相关页面:')
-            for result in results:
-                print(f'  - {result["page"]} (相关性: {result["score"]})')
-        print()
-        
-        # 5. 健康检查
-        print('🏥 [步骤 5] 执行健康检查...')
-        checker = HealthChecker(kb_root, llm_client)
-        report = checker.run_checks()
-        print(f'✅ 检查完成，发现 {report["total_issues"]} 个问题')
-        
-        if report['issues_by_type']:
-            print('问题分类:')
-            for issue_type, count in report['issues_by_type'].items():
-                print(f'  - {issue_type}: {count}')
-        print()
-        
-        # 6. 问答功能
-        print('💬 [步骤 6] 测试问答功能...')
-        qa_system = QASystem(kb_root, llm_client)
-        question = 'Python 中的异步编程有什么优势?'
-        answer, output_path = qa_system.answer_question(question, save=False)
-        print(f'问题: {question}')
-        print(f'回答: {answer[:200]}...')
-        print()
-        
-        # 7. 显示生成的文件
-        print('📊 [步骤 7] 生成的文件结构:')
-        wiki_dir = kb_root / 'wiki'
-        if wiki_dir.exists():
-            print('wiki/ 目录内容:')
-            for md_file in sorted(wiki_dir.glob('*.md')):
-                size = md_file.stat().st_size
-                print(f'  - {md_file.name} ({size} bytes)')
+    print('[步骤 1] 初始化知识库...')
+    kb_root = demo_temp_root / f'demo_{uuid4().hex[:8]}'
+
+    init_workspace(kb_root)
+    initialize_knowledge_base(kb_root, 'Python 学习库', 'Python 相关技术知识库', [
+        'Python 基础与进阶',
+        '异步编程',
+        '框架与工具'
+    ])
+    print(f'知识库已初始化到: {kb_root}')
+    print()
+    
+    # 2. 添加原始素材
+    print('[步骤 2] 添加原始素材...')
+    raw_dir = kb_root / 'raw'
+    
+    sample_files = {
+        '异步编程入门.md': '# Python 异步编程\n\nasync/await 是现代 Python 编程的重要特性，允许在单个线程中处理多个并发操作。',
+        '装饰器指南.md': '# Python 装饰器\n\n装饰器通过高阶函数实现代码重用和功能扩展，是 Python 中的重要设计模式。',
+        'FastAPI教程.md': '# FastAPI 框架\n\nFastAPI 提供了高性能的异步 Web 框架，适合构建现代 API 服务。',
+        'Pandas数据清洗.md': '# Pandas 数据处理\n\nPandas 是数据科学中的必备工具，提供了强大的数据清洗和转换功能。'
+    }
+    
+    for filename, content in sample_files.items():
+        write_text(raw_dir / filename, content)
+    print(f'已添加 {len(sample_files)} 个原始文件')
+    print()
+    
+    # 3. 构建 Wiki
+    print('[步骤 3] 使用 LLM 构建 Wiki...')
+    llm_client = MockLLMClient()
+    builder = WikiBuilder(kb_root, llm_client)
+    builder.build_full(clean=True)
+    print('Wiki 构建完成')
+    print()
+    
+    # 4. 搜索功能演示
+    print('[步骤 4] 测试搜索功能...')
+    search_engine = SearchEngine(kb_root)
+    results = search_engine.search('异步', limit=3)
+    
+    if results:
+        print(f'找到 {len(results)} 个相关页面:')
+        for result in results:
+            print(f'  - {result["page"]} (相关性: {result["score"]})')
+    print()
+    
+    # 5. 健康检查
+    print('[步骤 5] 执行健康检查...')
+    checker = HealthChecker(kb_root, llm_client)
+    report = checker.run_checks()
+    print(f'检查完成，发现 {report["total_issues"]} 个问题')
+    
+    if report['issues_by_type']:
+        print('问题分类:')
+        for issue_type, count in report['issues_by_type'].items():
+            print(f'  - {issue_type}: {count}')
+    print()
+    
+    # 6. 问答功能
+    print('[步骤 6] 测试问答功能...')
+    qa_system = QASystem(kb_root, llm_client)
+    question = 'Python 中的异步编程有什么优势?'
+    answer, output_path = qa_system.answer_question(question, save=False)
+    print(f'问题: {question}')
+    print(f'回答: {answer[:200]}...')
+    print()
+    
+    # 7. 显示生成的文件
+    print('[步骤 7] 生成的文件结构:')
+    wiki_dir = kb_root / 'wiki'
+    if wiki_dir.exists():
+        print('wiki/ 目录内容:')
+        for md_file in sorted(wiki_dir.glob('*.md')):
+            size = md_file.stat().st_size
+            print(f'  - {md_file.name} ({size} bytes)')
     
     print()
     print('=' * 60)
-    print('✅ 演示完成！系统功能正常')
+    print('演示完成，系统功能正常')
     print('=' * 60)
     print()
-    print('📖 使用说明:')
+    print('使用说明:')
     print('  1. 初始化: python kb.py init [路径]')
     print('  2. 构建:   python kb.py build --backend openai')
     print('  3. 提问:   python kb.py ask "你的问题"')

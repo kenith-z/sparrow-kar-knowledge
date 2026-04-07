@@ -10,21 +10,21 @@
 
 | 功能 | 状态 | 模块 |
 |------|------|------|
-| `init` - 初始化知识库 | ✅ 完成 | kb.py, wiki_manager.py |
-| `build` - 全量构建 wiki | ✅ 完成 | builder.py |
-| `update` - 增量更新 wiki | ✅ 完成 | builder.py |
-| `ask` - 提问系统 | ✅ 完成 | qa.py |
-| `search` - 搜索引擎 | ✅ 完成 | search_engine.py |
-| `health` - 健康检查 | ✅ 完成 | health.py |
-| `archive` - 归档输出 | ⏳ 架构已设计，实现可选 | qa.py |
+| `init` - 初始化知识库 | ✅ 完成 | kb.py, sparrow_kar_knowledge/wiki_manager.py |
+| `build` - 全量构建 wiki | ✅ 完成 | sparrow_kar_knowledge/builder.py |
+| `update` - 增量更新 wiki | ✅ 完成 | sparrow_kar_knowledge/builder.py |
+| `ask` - 提问系统 | ✅ 完成 | sparrow_kar_knowledge/qa.py |
+| `search` - 搜索引擎 | ✅ 完成 | sparrow_kar_knowledge/search_engine.py |
+| `health` - 健康检查 | ✅ 完成 | sparrow_kar_knowledge/health.py |
+| `archive` - 归档输出 | ⏳ 架构已设计，实现可选 | sparrow_kar_knowledge/qa.py |
 
 ### 辅助功能
 
 | 功能 | 模块 | 说明 |
 |------|------|------|
-| LLM 客户端 | llm_client.py | 支持 OpenAI, Anthropic, Ollama |
-| 文件操作 | file_ops.py | 目录和文件管理 |
-| 输出格式化 | output_formatter.py | Markdown, MARP, JSON |
+| LLM 客户端 | sparrow_kar_knowledge/llm_client.py | 支持 OpenAI, Anthropic, Ollama |
+| 文件操作 | sparrow_kar_knowledge/file_ops.py | 目录和文件管理 |
+| 输出格式化 | sparrow_kar_knowledge/output_formatter.py | Markdown, MARP, JSON |
 | 日志记录 | kb.py | 完整的操作日志 |
 
 ## 📦 文件清单
@@ -32,24 +32,26 @@
 ### 核心代码文件
 
 ```
-├── kb.py                    # CLI 主程序（完全实现）
-├── config.py               # 全局配置（完成）
-├── file_ops.py             # 文件操作（完成）
-├── wiki_manager.py         # Wiki 管理器（完成）
-├── llm_client.py           # LLM 客户端（支持 3 种后端）
-├── builder.py              # 构建系统（完成）
-├── qa.py                   # 问答系统（完成）
-├── search_engine.py        # 搜索引擎（完成）
-├── health.py               # 健康检查（完成）
-└── output_formatter.py     # 输出格式化（完成）
+├── kb.py                                  # CLI 兼容入口（完成）
+└── sparrow_kar_knowledge/
+    ├── cli.py                             # CLI 路由（完成）
+    ├── constants.py                       # 全局配置（完成）
+    ├── file_ops.py                        # 文件操作（完成）
+    ├── wiki_manager.py                    # Wiki 管理器（完成）
+    ├── llm_client.py                      # LLM 客户端（支持 3 种后端）
+    ├── builder.py                         # 构建系统（完成）
+    ├── qa.py                              # 问答系统（完成）
+    ├── search_engine.py                   # 搜索引擎（完成）
+    ├── health.py                          # 健康检查（完成）
+    └── output_formatter.py                # 输出格式化（完成）
 ```
 
 ### 文档文件
 
 ```
 ├── README.md               # 完整使用文档
-├── QUICKSTART.md           # 5 分钟快速入门
-├── ARCHITECTURE.md         # 详细架构设计
+├── help/QUICKSTART.md      # 5 分钟快速入门
+├── help/ARCHITECTURE.md    # 详细架构设计
 └── demo.py                 # 功能演示脚本
 ```
 
@@ -154,7 +156,7 @@ raw/
     └── paper1.md
 ```
 
-### KNOWLEDGE_BASE.md 规范
+### config/KNOWLEDGE_BASE.md 规范
 
 ```markdown
 # 知识库主题
@@ -256,15 +258,15 @@ class CustomLLMClient(LLMClient):
 
 ### 2. 新的文件格式
 
-修改 `file_ops.py` 的文件扩展名列表
+修改 `sparrow_kar_knowledge/file_ops.py` 的文件扩展名列表
 
 ### 3. 新的输出格式
 
-在 `output_formatter.py` 中添加格式化方法
+在 `sparrow_kar_knowledge/output_formatter.py` 中添加格式化方法
 
 ### 4. 自定义检查规则
 
-在 `health.py` 中添加新的检查方法
+在 `sparrow_kar_knowledge/health.py` 中添加新的检查方法
 
 ## 💡 最佳实践
 
@@ -278,20 +280,20 @@ class CustomLLMClient(LLMClient):
    python kb.py update  # 比 build 快得多
    ```
 
-3. **维护 KNOWLEDGE_BASE.md**
+3. **维护 config/KNOWLEDGE_BASE.md**
    - 描述清晰的规则
    - 更新关注方向
 
 4. **版本控制**
    ```bash
-   git add raw/ wiki/ KNOWLEDGE_BASE.md
+   git add raw/ wiki/ config/KNOWLEDGE_BASE.md
    ```
 
 ## 🎓 学习资源
 
 - 📖 `README.md` - 完整功能文档
-- 🚀 `QUICKSTART.md` - 5 分钟快速开始
-- 🏗️ `ARCHITECTURE.md` - 详细设计文档
+- 🚀 `help/QUICKSTART.md` - 5 分钟快速开始
+- 🏗️ `help/ARCHITECTURE.md` - 详细设计文档
 - 🎪 `demo.py` - 功能演示脚本
 
 ## 📊 项目统计

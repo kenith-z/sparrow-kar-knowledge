@@ -15,7 +15,9 @@
 
 ```
 知识库/
-├── KNOWLEDGE_BASE.md          # 知识库配置和规则（用户编辑）
+├── config/
+│   ├── KNOWLEDGE_BASE.md      # 知识库配置和规则（用户编辑）
+│   └── llm_config.json        # LLM 后端配置（可选）
 ├── raw/                       # 原始素材（LLM 只读）
 │   ├── article1.md
 │   ├── paper2.txt
@@ -32,6 +34,8 @@
 ├── logs/                      # 系统日志
 └── wiki_backup/               # Wiki 备份
 ```
+
+补充文档位于 `help/QUICKSTART.md` 和 `help/ARCHITECTURE.md`。
 
 ## 🚀 快速开始
 
@@ -127,9 +131,9 @@ python kb.py init [路径] \
 - `--topics`: 关注的子方向（多个）
 
 **输出**：
-- `KNOWLEDGE_BASE.md` - 知识库配置文件
+- `config/KNOWLEDGE_BASE.md` - 知识库配置文件
 - `wiki/INDEX.md` - 空索引
-- `raw/`, `wiki/`, `outputs/`, `logs/`, `wiki_backup/` 目录
+- `config/`, `raw/`, `wiki/`, `outputs/`, `logs/`, `wiki_backup/` 目录
 
 ---
 
@@ -322,15 +326,15 @@ python demo.py
 | 模块 | 职责 |
 |------|------|
 | `kb.py` | CLI 入口和命令路由 |
-| `config.py` | 全局配置和常数 |
-| `file_ops.py` | 文件系统操作 |
-| `llm_client.py` | LLM 后端抽象（OpenAI, Anthropic, Ollama） |
-| `wiki_manager.py` | Wiki 页面管理和模板 |
-| `builder.py` | Build/Update 逻辑 |
-| `qa.py` | 问答系统 |
-| `search_engine.py` | 倒排索引搜索 |
-| `health.py` | 健康检查 |
-| `output_formatter.py` | 输出格式化（Markdown, MARP, JSON） |
+| `sparrow_kar_knowledge/constants.py` | 全局配置和常数 |
+| `sparrow_kar_knowledge/file_ops.py` | 文件系统操作 |
+| `sparrow_kar_knowledge/llm_client.py` | LLM 后端抽象（OpenAI, Anthropic, Ollama） |
+| `sparrow_kar_knowledge/wiki_manager.py` | Wiki 页面管理和模板 |
+| `sparrow_kar_knowledge/builder.py` | Build/Update 逻辑 |
+| `sparrow_kar_knowledge/qa.py` | 问答系统 |
+| `sparrow_kar_knowledge/search_engine.py` | 倒排索引搜索 |
+| `sparrow_kar_knowledge/health.py` | 健康检查 |
+| `sparrow_kar_knowledge/output_formatter.py` | 输出格式化（Markdown, MARP, JSON） |
 
 ## 📝 工作流程示例
 

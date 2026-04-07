@@ -4,12 +4,21 @@ from collections import defaultdict
 import json
 from datetime import datetime
 
-from llm_client import LLMClient
-from file_ops import read_text, write_text
-from config import WIKI_DIR_NAME
+from .constants import HEALTH_REPORT_JSON_FILE, HEALTH_REPORT_MD_FILE, INDEX_FILE, INDEX_JSON_FILE, WIKI_DIR_NAME
+from .file_ops import read_text, write_text
+from .llm_client import LLMClient
 
 
 logger = logging.getLogger(__name__)
+
+
+EXCLUDED_WIKI_FILES = {
+    INDEX_FILE,
+    INDEX_JSON_FILE,
+    HEALTH_REPORT_MD_FILE,
+    HEALTH_REPORT_JSON_FILE,
+    '.gitkeep',
+}
 
 
 class HealthChecker:
@@ -42,9 +51,9 @@ class HealthChecker:
         """检查损坏的 [[链接]]"""
         logger.info('检查链接完整性...')
         
-        from file_ops import list_raw_files
+        from .file_ops import list_raw_files
         
-        page_files = [f for f in self.wiki_dir.iterdir() if f.is_file() and f.name not in ['INDEX.md', 'INDEX.json', 'HEALTH_REPORT.md', 'HEALTH_REPORT.json', '.gitkeep']]
+        page_files = [f for f in self.wiki_dir.iterdir() if f.is_file() and f.name not in EXCLUDED_WIKI_FILES]
         page_names = {f.name for f in page_files}
         
         # 获取raw中的文件
@@ -91,7 +100,7 @@ class HealthChecker:
         """检查孤立页面（没有被其他页面引用）"""
         logger.info('检查孤立页面...')
         
-        page_files = [f for f in self.wiki_dir.iterdir() if f.is_file() and f.name not in ['INDEX.md', 'INDEX.json', 'HEALTH_REPORT.md', 'HEALTH_REPORT.json', '.gitkeep']]
+        page_files = [f for f in self.wiki_dir.iterdir() if f.is_file() and f.name not in EXCLUDED_WIKI_FILES]
         page_names = {f.name for f in page_files}
         referenced_pages = set()
         
@@ -107,7 +116,7 @@ class HealthChecker:
             except Exception as e:
                 logger.warning(f'读取 {page_file.name} 失败: {e}')
         
-        orphaned = page_names - referenced_pages - {'INDEX.md'}
+        orphaned = page_names - referenced_pages
         
         for page in orphaned:
             self.issues.append({
@@ -121,7 +130,7 @@ class HealthChecker:
         """检查缺少摘要的页面"""
         logger.info('检查页面摘要...')
         
-        page_files = [f for f in self.wiki_dir.iterdir() if f.is_file() and f.name not in ['INDEX.md', 'INDEX.json', 'HEALTH_REPORT.md', 'HEALTH_REPORT.json', '.gitkeep']]
+        page_files = [f for f in self.wiki_dir.iterdir() if f.is_file() and f.name not in EXCLUDED_WIKI_FILES]
         
         for page_file in page_files:
             if page_file.name == 'INDEX.md':
@@ -144,7 +153,7 @@ class HealthChecker:
         """检查重复内容"""
         logger.info('检查重复内容...')
         
-        page_files = [f for f in self.wiki_dir.iterdir() if f.is_file() and f.name not in ['INDEX.md', 'INDEX.json', 'HEALTH_REPORT.md', 'HEALTH_REPORT.json', '.gitkeep']]
+        page_files = [f for f in self.wiki_dir.iterdir() if f.is_file() and f.name not in EXCLUDED_WIKI_FILES]
         contents = {}
         
         for page_file in page_files:
@@ -186,12 +195,12 @@ class HealthChecker:
         report['issues_by_type'] = dict(report['issues_by_type'])
         
         # 保存报告
-        report_path = self.wiki_dir / 'HEALTH_REPORT.json'
+        report_path = self.wiki_dir / HEALTH_REPORT_JSON_FILE
         write_text(report_path, json.dumps(report, ensure_ascii=False, indent=2))
         
         # 生成可读的 Markdown 报告
         md_report = self._format_report_markdown()
-        md_report_path = self.wiki_dir / 'HEALTH_REPORT.md'
+        md_report_path = self.wiki_dir / HEALTH_REPORT_MD_FILE
         write_text(md_report_path, md_report)
         
         logger.info(f'健康检查报告已生成，共发现 {len(self.issues)} 个问题')
@@ -223,7 +232,7 @@ class HealthChecker:
                 lines.append(f"**页面**: {issue['page']}")
                 lines.append(f"**问题**: {issue['detail']}\n")
         else:
-            lines.append('## 状态\n✅ wiki 健康状况良好！\n')
+            lines.append('## 状态\nwiki 健康状况良好。\n')
         
         return '\n'.join(lines)
 

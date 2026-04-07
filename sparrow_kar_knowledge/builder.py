@@ -1,13 +1,20 @@
 import json
 import os
+import shutil
 from pathlib import Path
 from datetime import datetime
 import logging
 
-from config import WIKI_DIR_NAME, INDEX_FILE, KNOWLEDGE_BASE_FILE, LAST_UPDATE_FILE
-from file_ops import read_text, write_text, list_raw_files
-from llm_client import LLMClient
-from wiki_manager import index_template
+from .constants import (
+    BACKUP_DIR_NAME,
+    INDEX_FILE,
+    INDEX_JSON_FILE,
+    KNOWLEDGE_BASE_FILE,
+    LAST_UPDATE_FILE,
+    WIKI_DIR_NAME,
+)
+from .file_ops import list_raw_files, read_text, write_text
+from .llm_client import LLMClient
 
 
 logger = logging.getLogger(__name__)
@@ -28,11 +35,10 @@ class WikiBuilder:
         
         if clean and self.wiki_dir.exists():
             # 备份现有 wiki
-            backup_dir = self.root / 'wiki_backup' / datetime.now().strftime('%Y%m%d_%H%M%S')
+            backup_dir = self.root / BACKUP_DIR_NAME / datetime.now().strftime('%Y%m%d_%H%M%S')
             backup_dir.mkdir(parents=True, exist_ok=True)
             for md_file in self.wiki_dir.glob('*.md'):
                 if md_file.name != INDEX_FILE:
-                    import shutil
                     shutil.copy(md_file, backup_dir)
             logger.info(f'已备份现有 wiki 到 {backup_dir}')
             
@@ -258,7 +264,7 @@ class WikiBuilder:
 
     def _load_existing_index(self) -> dict:
         """加载现有的索引数据"""
-        index_json_path = self.wiki_dir / 'INDEX.json'
+        index_json_path = self.wiki_dir / INDEX_JSON_FILE
         if index_json_path.exists():
             try:
                 return json.loads(read_text(index_json_path))
@@ -354,7 +360,7 @@ class WikiBuilder:
     def _update_index(self, index_data: dict) -> None:
         """更新 INDEX.md 和 INDEX.json"""
         # 更新 INDEX.json
-        index_json_path = self.wiki_dir / 'INDEX.json'
+        index_json_path = self.wiki_dir / INDEX_JSON_FILE
         write_text(index_json_path, json.dumps(index_data, ensure_ascii=False, indent=2))
         
         # 更新 INDEX.md

@@ -15,7 +15,8 @@ cd ~/my_kb
 
 ```
 my_kb/
-├── KNOWLEDGE_BASE.md  # 配置文件（可编辑）
+├── config/
+│   └── KNOWLEDGE_BASE.md  # 配置文件（可编辑）
 ├── raw/              # 放置你的原始文档
 ├── wiki/             # AI 维护的知识网络（自动生成）
 ├── outputs/          # 问答结果
@@ -250,7 +251,7 @@ python kb.py health --fix  # 检查并修复问题
    - 查看 `HEALTH_REPORT.md` 了解潜在问题
 
 5. **批量操作**：
-   - 在 `KNOWLEDGE_BASE.md` 中调整关注方向
+   - 在 `config/KNOWLEDGE_BASE.md` 中调整关注方向
    - 使用正确的标记规范
    - 让 AI 自动维护一致性
 

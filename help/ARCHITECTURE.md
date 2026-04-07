@@ -5,7 +5,7 @@
 本项目遵循"三个文件夹 + 一个说明书 + 一个 AI"的极简设计哲学。
 
 ```
-个人知识库 = raw/ + wiki/ + outputs/ + KNOWLEDGE_BASE.md + LLM
+个人知识库 = raw/ + wiki/ + outputs/ + config/KNOWLEDGE_BASE.md + LLM
 ```
 
 ### 三个文件夹的职责
@@ -16,7 +16,7 @@
 | `wiki/` | 知识网络 | AI 读写 | AI 维护的结构化知识页面，体现知识的组织和关联 |
 | `outputs/` | 问答结果 | AI 可写 | 系统生成的答案、分析、报告等 |
 
-### KNOWLEDGE_BASE.md 的作用
+### config/KNOWLEDGE_BASE.md 的作用
 
 这个文件是知识库的"规则手册"：
 
@@ -55,7 +55,7 @@ LLM 扮演"知识库管理员"的角色：
 
 ## 核心模块
 
-### 1. LLM 客户端 (`llm_client.py`)
+### 1. LLM 客户端 (`sparrow_kar_knowledge/llm_client.py`)
 
 **职责**：抽象不同 LLM 后端的接口
 
@@ -81,7 +81,7 @@ LLM 扮演"知识库管理员"的角色：
 - Anthropic Claude
 - 本地 Ollama 模型
 
-### 2. 文件操作 (`file_ops.py`)
+### 2. 文件操作 (`sparrow_kar_knowledge/file_ops.py`)
 
 **职责**：抽象文件系统操作
 
@@ -93,13 +93,13 @@ read_text(path) -> str        # 读文件
 list_raw_files(root) -> List  # 列出原始文件
 ```
 
-### 3. Wiki 管理 (`wiki_manager.py`)
+### 3. Wiki 管理 (`sparrow_kar_knowledge/wiki_manager.py`)
 
 **职责**：管理 wiki 页面的格式规范和索引
 
 ```python
 class WikiManager:
-    - knowledge_base_template()  # 生成 KNOWLEDGE_BASE.md
+    - knowledge_base_template()  # 生成 config/KNOWLEDGE_BASE.md
     - index_template()           # 生成 INDEX.md
     - initialize_knowledge_base() # 初始化知识库
 ```
@@ -122,7 +122,7 @@ class WikiManager:
 - [[概念2]]
 ```
 
-### 4. Wiki 构建 (`builder.py`)
+### 4. Wiki 构建 (`sparrow_kar_knowledge/builder.py`)
 
 **职责**：实现 build 和 update 命令的逻辑
 
@@ -160,7 +160,7 @@ WikiBuilder
 }
 ```
 
-### 5. 搜索引擎 (`search_engine.py`)
+### 5. 搜索引擎 (`sparrow_kar_knowledge/search_engine.py`)
 
 **职责**：构建和维护倒排索引
 
@@ -188,7 +188,7 @@ results = search_engine.search("Python 异步", limit=5)
 # 返回：[{"page": "Python异步编程", "score": 3, "summary": "..."}]
 ```
 
-### 6. 问答系统 (`qa.py`)
+### 6. 问答系统 (`sparrow_kar_knowledge/qa.py`)
 
 **职责**：实现 ask 命令的完整流程
 
@@ -216,7 +216,7 @@ QASystem
 - ✅ 避免把整个 wiki 提给 LLM（成本低）
 - ✅ 提供精确的上下文（质量高）
 
-### 7. 健康检查 (`health.py`)
+### 7. 健康检查 (`sparrow_kar_knowledge/health.py`)
 
 **职责**：检查 wiki 的质量问题
 
@@ -253,7 +253,7 @@ wiki/HEALTH_REPORT.json     # 结构化数据
 }
 ```
 
-### 8. 输出格式化 (`output_formatter.py`)
+### 8. 输出格式化 (`sparrow_kar_knowledge/output_formatter.py`)
 
 **职责**：生成不同格式的输出
 
@@ -265,7 +265,7 @@ OutputFormatter
 └── save_answer()             # 保存到 outputs/
 ```
 
-### 9. 主程序 (`kb.py`)
+### 9. 主程序 (`kb.py` + `sparrow_kar_knowledge/cli.py`)
 
 **职责**：CLI 入口和命令路由
 
@@ -292,7 +292,7 @@ create_workspace()
 └── 生成 .gitkeep 文件
     ↓
 initialize_knowledge_base()
-├── 生成 KNOWLEDGE_BASE.md
+├── 生成 config/KNOWLEDGE_BASE.md
 ├── 生成 wiki/INDEX.md
 └── 完成！
 ```
@@ -393,7 +393,7 @@ SearchEngine.search(query)
 - ✅ `raw/` - 仅 LLM 读
 - ✅ `wiki/` - LLM 读写
 - ✅ `outputs/` - LLM 写
-- ✅ `KNOWLEDGE_BASE.md` - 仅用户编辑
+- ✅ `config/KNOWLEDGE_BASE.md` - 仅用户编辑
 
 ### 日志记录
 
@@ -413,7 +413,7 @@ SearchEngine.search(query)
 ### 支持新的文件格式
 
 ```python
-# file_ops.py 中修改 list_raw_files
+# sparrow_kar_knowledge/file_ops.py 中修改 list_raw_files
 def list_raw_files(root: Path, extensions: Iterable[str] = ('.md', '.txt', '.pdf')):
     # 支持更多扩展名
 ```
@@ -421,7 +421,7 @@ def list_raw_files(root: Path, extensions: Iterable[str] = ('.md', '.txt', '.pdf
 ### 支持新的 LLM 后端
 
 ```python
-# llm_client.py 中新增
+# sparrow_kar_knowledge/llm_client.py 中新增
 class CustomClient(LLMClient):
     def answer(self, prompt: str, **kwargs) -> str:
         # 调用自定义 LLM
@@ -430,7 +430,7 @@ class CustomClient(LLMClient):
 ### 自定义输出格式
 
 ```python
-# output_formatter.py 中新增
+# sparrow_kar_knowledge/output_formatter.py 中新增
 class OutputFormatter:
     @staticmethod
     def format_html(content: str) -> str:
@@ -439,7 +439,7 @@ class OutputFormatter:
 
 ## 配置管理
 
-### config.py
+### constants.py
 
 ```python
 ROOT_DIR = Path('.')                  # 根目录
@@ -448,11 +448,12 @@ WIKI_DIR_NAME = 'wiki'               # wiki 文件夹
 OUTPUTS_DIR_NAME = 'outputs'         # 输出文件夹
 LOGS_DIR_NAME = 'logs'               # 日志文件夹
 BACKUP_DIR_NAME = 'wiki_backup'      # 备份文件夹
-KNOWLEDGE_BASE_FILE = 'KNOWLEDGE_BASE.md'
+CONFIG_DIR_NAME = 'config'           # 配置文件夹
+KNOWLEDGE_BASE_FILE = Path(CONFIG_DIR_NAME) / 'KNOWLEDGE_BASE.md'
 INDEX_FILE = 'INDEX.md'
 ```
 
-### KNOWLEDGE_BASE.md
+### config/KNOWLEDGE_BASE.md
 
 用户可编辑的配置文件，定义：
 - 知识库主题
@@ -471,7 +472,7 @@ cd ~/kb
 
 **生成的文件**：
 ```
-KNOWLEDGE_BASE.md
+config/KNOWLEDGE_BASE.md
 raw/.gitkeep
 wiki/.gitkeep
 outputs/.gitkeep
@@ -516,13 +517,13 @@ python kb.py health
    python kb.py health --backend openai --fix
    ```
 
-2. **维护 KNOWLEDGE_BASE.md**
+2. **维护 config/KNOWLEDGE_BASE.md**
    - 定期更新关注方向
    - 保持规则描述清晰
 
 3. **版本控制**
    ```bash
-   git add raw/ wiki/ KNOWLEDGE_BASE.md
+   git add raw/ wiki/ config/KNOWLEDGE_BASE.md
    git commit -m "更新知识库"
    ```
 
