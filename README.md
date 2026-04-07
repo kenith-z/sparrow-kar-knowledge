@@ -469,9 +469,6 @@ MIT License
 
 ## 🙏 致谢
 
-项目灵感来自 Andrej Karpathy 的 [LLM 管理 Wiki](https://github.com/karpathy/LLM-wiki) 思想。
-
----
-
-**Made with ❤️ for knowledge lovers**
+项目灵感来自 Andrej Karpathy 的 [LLM Knowledge Bases](https://x.com/karpathy/status/2039805659525644595) 思想。
+以及linux.do用户zanezhou的[把一堆乱七八糟的笔记，变成一个会自己生长的知识库-Karpathy](https://linux.do/t/topic/1907342?u=kenithz)
 
