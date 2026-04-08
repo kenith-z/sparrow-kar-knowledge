@@ -20,6 +20,10 @@ from .llm_client import LLMClient
 logger = logging.getLogger(__name__)
 
 
+class LLMResponseParseError(ValueError):
+    """LLM 返回的动作 JSON 无法解析。"""
+
+
 class WikiBuilder:
     """Wiki 页面构建和更新"""
     
@@ -29,27 +33,30 @@ class WikiBuilder:
         self.wiki_dir = root / WIKI_DIR_NAME
         self.raw_files = list_raw_files(root)
 
-    def build_full(self, clean: bool = False) -> None:
+    def build_full(self, clean: bool = False, dry_run: bool = False) -> dict:
         """全量构建 wiki"""
-        logger.info('开始全量构建 wiki...')
-        
-        if clean and self.wiki_dir.exists():
-            # 备份现有 wiki
-            backup_dir = self.root / BACKUP_DIR_NAME / datetime.now().strftime('%Y%m%d_%H%M%S')
-            backup_dir.mkdir(parents=True, exist_ok=True)
-            for md_file in self.wiki_dir.glob('*.md'):
-                if md_file.name != INDEX_FILE:
-                    shutil.copy(md_file, backup_dir)
-            logger.info(f'已备份现有 wiki 到 {backup_dir}')
-            
-            # 清空 wiki（保留 INDEX.md）
-            for md_file in self.wiki_dir.glob('*.md'):
-                if md_file.name != INDEX_FILE:
-                    md_file.unlink()
-        
+        logger.info('开始全量构建 wiki%s...', '（dry-run）' if dry_run else '')
+
+        backup_dir = self.root / BACKUP_DIR_NAME / datetime.now().strftime('%Y%m%d_%H%M%S')
+        removable_pages = self._get_clean_target_pages()
+        report = {
+            'mode': 'build',
+            'dry_run': dry_run,
+            'clean_requested': clean,
+            'would_backup': bool(clean and removable_pages),
+            'backup_target': str(backup_dir) if clean and removable_pages else '',
+            'would_remove_pages': [page.name for page in removable_pages] if clean else [],
+            'raw_files': [file_path.name for file_path in self.raw_files],
+            'actions': [],
+            'index_pages': [],
+            'timestamp_written': False,
+            'repair_attempted': False,
+            'repair_succeeded': False,
+        }
+
         if not self.raw_files:
             logger.warning('raw/ 目录没有找到文件')
-            return
+            return report
         
         # 读取所有原始文件
         raw_contents = {}
@@ -67,37 +74,36 @@ class WikiBuilder:
         prompt = self._build_prompt_for_clustering(kb_content, raw_contents)
         try:
             response = self.llm_client.answer(prompt, max_tokens=8000)
-            actions = self._parse_llm_response(response)
-            
-            # 执行操作
+            actions, parse_meta = self._parse_llm_response(response)
             index_data = {'pages': []}
-            for action in actions:
-                if action['type'] == 'create_page':
-                    page_name = action['filename'].replace('.md', '')
-                    content = action['content']
-                    filepath = self.wiki_dir / action['filename']
-                    write_text(filepath, content)
-                    logger.info(f'创建页面: {page_name}')
-                    
-                    # 提取摘要和关键词
-                    summary = self._extract_summary(content)
-                    keywords = self._extract_keywords(content)
-                    self._upsert_index_page(index_data, page_name, summary, keywords)
-            
-            # 更新索引
-            self._update_index(index_data)
-            logger.info('全量构建完成')
-            
-            # 更新时间戳
-            last_update_file = self.root / LAST_UPDATE_FILE
-            write_text(last_update_file, str(datetime.now().timestamp()))
+            report['repair_attempted'] = parse_meta['repair_attempted']
+            report['repair_succeeded'] = parse_meta['repair_succeeded']
+            report['actions'] = self._apply_actions(actions, index_data, dry_run=dry_run)
+            report['index_pages'] = [page['name'] for page in index_data['pages']]
+
+            if not dry_run:
+                if clean and self.wiki_dir.exists():
+                    backup_dir.mkdir(parents=True, exist_ok=True)
+                    for md_file in removable_pages:
+                        shutil.copy(md_file, backup_dir)
+                    logger.info(f'已备份现有 wiki 到 {backup_dir}')
+
+                    for md_file in removable_pages:
+                        md_file.unlink()
+                self._update_index(index_data)
+                last_update_file = self.root / LAST_UPDATE_FILE
+                write_text(last_update_file, str(datetime.now().timestamp()))
+                report['timestamp_written'] = True
+
+            logger.info('全量构建%s完成', '预览' if dry_run else '')
+            return report
         except Exception as e:
             logger.error(f'构建失败: {e}')
             raise
 
-    def update_incremental(self) -> None:
+    def update_incremental(self, dry_run: bool = False) -> dict:
         """增量更新 wiki"""
-        logger.info('开始增量更新 wiki...')
+        logger.info('开始增量更新 wiki%s...', '（dry-run）' if dry_run else '')
         
         # 获取上次更新时间
         last_update_file = self.root / LAST_UPDATE_FILE
@@ -117,10 +123,21 @@ class WikiBuilder:
             if os.path.getmtime(file_path) > last_update_time:
                 changed_files.append(file_path)
         
+        report = {
+            'mode': 'update',
+            'dry_run': dry_run,
+            'changed_files': [file_path.name for file_path in changed_files],
+            'actions': [],
+            'index_pages': [],
+            'timestamp_written': False,
+            'repair_attempted': False,
+            'repair_succeeded': False,
+        }
+
         if not changed_files:
             logger.info('没有检测到新的或修改的文件')
-            return
-        
+            return report
+
         logger.info(f'检测到 {len(changed_files)} 个变化的文件')
         
         # 读取变化文件的内容
@@ -134,7 +151,7 @@ class WikiBuilder:
         
         if not changed_contents:
             logger.warning('没有成功读取到任何变化内容')
-            return
+            return report
         
         # 调用 LLM 进行增量分析
         knowledge_base_path = self.root / KNOWLEDGE_BASE_FILE
@@ -143,42 +160,76 @@ class WikiBuilder:
         prompt = self._build_prompt_for_incremental_update(kb_content, changed_contents)
         try:
             response = self.llm_client.answer(prompt, max_tokens=8000)
-            actions = self._parse_llm_response(response)
-            
-            # 执行增量操作
+            actions, parse_meta = self._parse_llm_response(response)
             index_data = self._load_existing_index()
-            for action in actions:
-                if action['type'] == 'create_page':
-                    page_name = action['filename'].replace('.md', '')
-                    content = action['content']
-                    filepath = self.wiki_dir / action['filename']
-                    write_text(filepath, content)
-                    logger.info(f'创建页面: {page_name}')
-                    
-                    # 提取摘要和关键词
-                    summary = self._extract_summary(content)
-                    keywords = self._extract_keywords(content)
-                    self._upsert_index_page(index_data, page_name, summary, keywords)
-                elif action['type'] == 'update_page':
-                    page_name = action['filename'].replace('.md', '')
-                    content = action['content']
-                    filepath = self.wiki_dir / action['filename']
-                    write_text(filepath, content)
-                    logger.info(f'更新页面: {page_name}')
-                    summary = self._extract_summary(content)
-                    keywords = self._extract_keywords(content)
-                    self._upsert_index_page(index_data, page_name, summary, keywords)
-            
-            # 更新索引
-            self._update_index(index_data)
-            logger.info('增量更新完成')
-            
-            # 更新时间戳
-            write_text(last_update_file, str(datetime.now().timestamp()))
-            
+            report['repair_attempted'] = parse_meta['repair_attempted']
+            report['repair_succeeded'] = parse_meta['repair_succeeded']
+            report['actions'] = self._apply_actions(actions, index_data, dry_run=dry_run)
+            report['index_pages'] = [page['name'] for page in index_data['pages']]
+
+            if not dry_run:
+                self._update_index(index_data)
+                write_text(last_update_file, str(datetime.now().timestamp()))
+                report['timestamp_written'] = True
+
+            logger.info('增量更新%s完成', '预览' if dry_run else '')
+            return report
         except Exception as e:
             logger.error(f'增量更新失败: {e}')
             raise
+
+    def _get_clean_target_pages(self) -> list[Path]:
+        if not self.wiki_dir.exists():
+            return []
+        return [
+            md_file
+            for md_file in self.wiki_dir.glob('*.md')
+            if md_file.name != INDEX_FILE
+        ]
+
+    def _apply_actions(self, actions: list[dict], index_data: dict, dry_run: bool) -> list[dict]:
+        previews = []
+        for action in actions:
+            action_type = action.get('type', 'unknown')
+            filename = self._normalize_action_filename(action.get('filename', ''))
+            content = action.get('content', '')
+            page_name = Path(filename).stem if filename else ''
+
+            if action_type in {'create_page', 'update_page'} and filename:
+                summary = self._extract_summary(content)
+                keywords = self._extract_keywords(content)
+                self._upsert_index_page(index_data, page_name, summary, keywords)
+                previews.append({
+                    'type': action_type,
+                    'filename': filename,
+                    'summary': summary,
+                })
+
+                if not dry_run:
+                    filepath = self.wiki_dir / filename
+                    write_text(filepath, content)
+                    logger.info(f'{"创建" if action_type == "create_page" else "更新"}页面: {page_name}')
+            else:
+                previews.append({
+                    'type': action_type,
+                    'filename': filename,
+                    'summary': '',
+                })
+
+        return previews
+
+    @staticmethod
+    def _normalize_action_filename(filename: str) -> str:
+        cleaned = Path((filename or '').strip()).name
+        if not cleaned:
+            return ''
+
+        suffix = Path(cleaned).suffix.lower()
+        if suffix == '.md':
+            return cleaned
+        if suffix:
+            return f'{Path(cleaned).stem}.md'
+        return f'{cleaned}.md'
 
     def _build_prompt_for_clustering(self, kb_content: str, raw_contents: dict) -> str:
         """构建用于聚类的 prompt"""
@@ -202,7 +253,7 @@ class WikiBuilder:
   "actions": [
     {{
       "type": "create_page",
-      "filename": "概念名",
+      "filename": "概念名.md",
       "content": "# 概念名\\n\\n> 摘要内容\\n\\n## 核心内容\\n详细内容\\n\\n## 相关概念\\n- [[相关概念1]]\\n\\n## 来源\\n- [[{list(raw_contents.keys())[0] if raw_contents else 'unknown'}]]"
     }}
   ]
@@ -210,7 +261,7 @@ class WikiBuilder:
 
 要求：
 1. 每个独立的概念或话题一个页面
-2. 文件名简洁中文
+2. 文件名简洁中文，并统一使用 .md 后缀
 3. 第一段用 > 引用格式作为摘要
 4. 用 [[链接]] 建立关联
 5. 包含来源部分
@@ -218,42 +269,88 @@ class WikiBuilder:
 只返回 JSON，不要其他文本。"""
 
 
-    def _parse_llm_response(self, response: str) -> list[dict]:
-        """解析 LLM 返回的 JSON"""
+    def _parse_llm_response(self, response: str) -> tuple[list[dict], dict]:
+        """解析 LLM 返回的 JSON，必要时尝试修复。"""
+        actions = self._try_parse_actions(response, log_errors=True)
+        if actions is not None:
+            return actions, {'repair_attempted': False, 'repair_succeeded': False}
+
+        repaired_response = self._repair_llm_response(response)
+        if repaired_response:
+            repaired_actions = self._try_parse_actions(repaired_response, log_errors=True)
+            if repaired_actions is not None:
+                logger.info('LLM 返回的动作 JSON 已自动修复')
+                return repaired_actions, {'repair_attempted': True, 'repair_succeeded': True}
+
+        raise LLMResponseParseError('LLM 返回的动作 JSON 无法解析，已终止本次写入，未更新时间戳。')
+
+    def _try_parse_actions(self, response: str, log_errors: bool) -> list[dict] | None:
+        cleaned_response = self._strip_markdown_fence(response)
+        start_idx = cleaned_response.find('{')
+        end_idx = cleaned_response.rfind('}')
+
+        if start_idx == -1 or end_idx == -1 or end_idx <= start_idx:
+            if log_errors:
+                logger.error(f'未找到有效的 JSON 结构: {cleaned_response[:200]}...')
+            return None
+
+        json_str = cleaned_response[start_idx:end_idx + 1]
         try:
-            # 移除可能的 markdown 代码块标记
-            response = response.strip()
-            if response.startswith('```'):
-                parts = response.split('```')
-                if len(parts) >= 3:
-                    response = parts[1]
-                    if response.startswith('json'):
-                        response = response[4:]
-                    response = response.strip()
-                else:
-                    # 如果代码块不完整，尝试提取内容
-                    response = parts[0] if len(parts) > 0 else response
-            
-            # 尝试找到 JSON 的开始和结束
-            start_idx = response.find('{')
-            end_idx = response.rfind('}')
-            
-            if start_idx != -1 and end_idx != -1 and end_idx > start_idx:
-                json_str = response[start_idx:end_idx + 1]
-                logger.debug(f'提取的 JSON 字符串: {json_str[:200]}...')
-                data = json.loads(json_str)
-                return data.get('actions', [])
-            else:
-                logger.error(f'未找到有效的 JSON 结构: {response[:200]}...')
-                return []
-                
+            data = json.loads(json_str)
         except json.JSONDecodeError as e:
-            logger.error(f'解析 LLM 返回失败: {e}')
-            logger.error(f'原始响应: {response[:500]}...')
-            return []
+            if log_errors:
+                logger.error(f'解析 LLM 返回失败: {e}')
+                logger.error(f'原始响应: {cleaned_response[:500]}...')
+            return None
+
+        actions = data.get('actions', [])
+        if not isinstance(actions, list):
+            if log_errors:
+                logger.error('LLM 返回的 JSON 缺少合法 actions 数组')
+            return None
+        return actions
+
+    @staticmethod
+    def _strip_markdown_fence(response: str) -> str:
+        cleaned = (response or '').strip()
+        if cleaned.startswith('```'):
+            parts = cleaned.split('```')
+            if len(parts) >= 3:
+                cleaned = parts[1]
+                if cleaned.startswith('json'):
+                    cleaned = cleaned[4:]
+                cleaned = cleaned.strip()
+        return cleaned
+
+    def _repair_llm_response(self, response: str) -> str | None:
+        if not response or not response.strip():
+            return None
+
+        logger.warning('LLM 返回 JSON 解析失败，尝试自动修复...')
+        repair_prompt = f"""你是一个 JSON 修复器。下面是一段知识库操作 JSON，但它可能包含未转义的反斜杠、缺失的引号、截断的代码块或其他格式错误。
+
+请在尽量不改变原始语义的前提下，将它修复为合法 JSON，并保持结构为：
+{{
+  "actions": [
+    {{
+      "type": "create_page 或 update_page",
+      "filename": "页面名.md",
+      "content": "完整 Markdown 内容"
+    }}
+  ]
+}}
+
+只返回修复后的 JSON，不要解释。
+
+原始响应：
+{response}
+"""
+
+        try:
+            return self.llm_client.answer(repair_prompt, max_tokens=8000)
         except Exception as e:
-            logger.error(f'解析过程中发生未知错误: {e}')
-            return []
+            logger.error(f'自动修复 LLM 返回内容失败: {e}')
+            return None
 
     def _load_existing_index(self) -> dict:
         """加载现有的索引数据"""

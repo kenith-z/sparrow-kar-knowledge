@@ -133,12 +133,12 @@ WikiBuilder
 │   ├── 读取所有 raw/ 文件
 │   ├── 调用 LLM 进行聚类
 │   ├── 生成 wiki 页面
-│   └── 更新 INDEX 文件
+│   └── 更新 INDEX 文件 / 输出 dry-run 预览
 │
 └── update_incremental()
     ├── 扫描 raw/ 变化
     ├── 仅处理新增/修改的文件
-    └── 避免全量重写
+    └── 避免全量重写 / 支持 dry-run 预览
 ```
 
 **LLM Prompt 示例**：
@@ -280,6 +280,7 @@ OutputFormatter
 ArchiveManager
 ├── 扫描 outputs/ 中的 .md/.txt/.json
 ├── 优先使用显式 [[页面]] 链接定位目标
+├── 可选使用 LLM 在候选页面中精选目标
 ├── 回退到本地规则匹配页面
 ├── 追加到页面的 ## 讨论与疑问
 └── 通过归档标记保证幂等

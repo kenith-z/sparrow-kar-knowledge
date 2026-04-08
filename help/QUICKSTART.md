@@ -101,6 +101,9 @@ python kb.py ask "根据知识库总结重点" --backend mock
 # 使用 OpenAI
 python kb.py build --backend openai
 
+# 先预览动作，不实际写入
+python kb.py build --backend openai --clean --dry-run
+
 # 或使用其他后端
 python kb.py build --backend anthropic
 python kb.py build --backend ollama
@@ -176,10 +179,10 @@ python kb.py health --backend openai
 python kb.py init [路径]
 
 # 构建
-python kb.py build --backend openai --clean
+python kb.py build --backend openai --clean --dry-run
 
 # 增量更新
-python kb.py update --backend openai
+python kb.py update --backend openai --dry-run
 
 # 提问
 python kb.py ask "你的问题"
@@ -192,6 +195,9 @@ python kb.py health --backend openai --fix
 
 # 归档输出回流 wiki
 python kb.py archive
+
+# 如需更智能的页面选择，可启用 LLM
+python kb.py archive --backend openai
 
 # 获取帮助
 python kb.py --help

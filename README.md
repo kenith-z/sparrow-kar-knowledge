@@ -147,13 +147,15 @@ python kb.py init [路径] \
 python kb.py build \
   --path . \
   --backend openai \
-  --clean
+  --clean \
+  --dry-run
 ```
 
 **选项**：
 - `--path`: 知识库路径（默认：当前目录）
 - `--backend`: LLM 后端：`openai`（默认）、`anthropic`、`ollama`、`mock`
 - `--clean`: 构建前清空现有 wiki（会自动备份）
+- `--dry-run`: 只预览动作，不写入 wiki、索引、备份或时间戳
 
 **输出**：
 - `wiki/` 下的 `.md` 文件（每个概念一个）
@@ -167,12 +169,13 @@ python kb.py build \
 扫描原始文件变化，增量更新 wiki（节省 token）。
 
 ```bash
-python kb.py update --path . --backend openai
+python kb.py update --path . --backend openai --dry-run
 ```
 
 **选项**：
 - `--path`: 知识库路径
 - `--backend`: LLM 后端：`openai`、`anthropic`、`ollama`、`mock`
+- `--dry-run`: 只预览动作，不写入 wiki、索引或时间戳
 
 ---
 
@@ -252,8 +255,10 @@ python kb.py health \
 
 ```bash
 python kb.py archive --path .
+# 或启用 LLM 精选目标页面
+python kb.py archive --path . --backend openai
 ```
-系统会优先使用显式 `[[页面]]` 链接匹配目标页面，随后回退到本地规则匹配，并把内容追加到对应 wiki 页面的 `## 讨论与疑问`。
+系统会优先使用显式 `[[页面]]` 链接匹配目标页面；若提供 `--backend`，会先调用 LLM 在候选页面中精选目标；否则回退到本地规则匹配。最终会把内容追加到对应 wiki 页面的 `## 讨论与疑问`。
 
 ## 🔌 LLM 后端配置
 

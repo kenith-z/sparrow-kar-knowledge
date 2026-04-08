@@ -15,6 +15,7 @@ from .constants import (
     WIKI_DIR_NAME,
 )
 from .file_ops import read_text, write_text
+from .llm_client import LLMClient
 
 
 EXCLUDED_WIKI_FILES = {
@@ -33,6 +34,52 @@ class ArchiveSelector(Protocol):
 
     def select_pages(self, question: str, output_text: str, candidates: list[str]) -> list[str]:
         ...
+
+
+class LLMArchiveSelector:
+    """使用 LLM 从候选页面中精选归档目标。"""
+
+    def __init__(self, llm_client: LLMClient, wiki_dir: Path, max_targets: int = 1) -> None:
+        self.llm_client = llm_client
+        self.wiki_dir = wiki_dir
+        self.max_targets = max(1, max_targets)
+
+    def select_pages(self, question: str, output_text: str, candidates: list[str]) -> list[str]:
+        page_summaries = self._build_page_summaries(candidates)
+        if not page_summaries:
+            return []
+
+        archive_question = question.strip() or output_text[:80].strip() or '归档输出'
+        return self.llm_client.select_relevant_pages(
+            archive_question,
+            page_summaries,
+            top_k=min(self.max_targets, len(page_summaries)),
+        )
+
+    def _build_page_summaries(self, candidates: list[str]) -> dict[str, str]:
+        summaries: dict[str, str] = {}
+        for candidate in candidates:
+            page_path = self.wiki_dir / f'{candidate}.md'
+            if not page_path.exists():
+                continue
+            try:
+                summaries[candidate] = self._extract_summary(read_text(page_path))
+            except OSError:
+                continue
+        return summaries
+
+    @staticmethod
+    def _extract_summary(content: str) -> str:
+        for line in content.splitlines():
+            stripped = line.strip()
+            if stripped.startswith('>'):
+                return stripped[1:].strip()
+
+        paragraphs = [paragraph.strip() for paragraph in content.split('\n\n') if paragraph.strip()]
+        for paragraph in paragraphs:
+            if not paragraph.startswith('#'):
+                return paragraph[:200]
+        return ''
 
 
 @dataclass

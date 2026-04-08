@@ -2,9 +2,9 @@ import argparse
 import logging
 from pathlib import Path
 
-from .archive import archive_outputs
+from .archive import LLMArchiveSelector, archive_outputs
 from .builder import WikiBuilder
-from .constants import LLM_CONFIG_FILE, LOGS_DIR_NAME
+from .constants import LLM_CONFIG_FILE, LOGS_DIR_NAME, WIKI_DIR_NAME
 from .file_ops import init_workspace
 from .health import HealthChecker
 from .llm_client import LLMClientError, create_llm_client
@@ -46,6 +46,45 @@ def _configure_file_logging(root: Path) -> None:
     root_logger.addHandler(file_handler)
 
 
+def _print_dry_run_report(report: dict) -> None:
+    mode_label = '全量构建' if report.get('mode') == 'build' else '增量更新'
+    print(f'{mode_label} dry-run 预览：')
+
+    if report.get('clean_requested'):
+        would_remove = report.get('would_remove_pages', [])
+        print(f"- clean: 是，预计清理页面 {len(would_remove)} 个")
+        if would_remove:
+            print(f"- 将清理: {', '.join(would_remove)}")
+        if report.get('would_backup'):
+            print(f"- 预计备份到: {report.get('backup_target')}")
+
+    changed_files = report.get('changed_files', [])
+    if changed_files:
+        print(f"- 变化素材: {', '.join(changed_files)}")
+
+    raw_files = report.get('raw_files', [])
+    if raw_files:
+        print(f"- 输入素材: {', '.join(raw_files)}")
+
+    actions = report.get('actions', [])
+    if actions:
+        print(f"- 预计执行动作: {len(actions)} 个")
+        for action in actions:
+            filename = action.get('filename', '(unknown)')
+            summary = action.get('summary', '')
+            print(f"  - {action.get('type', 'unknown')}: {filename}")
+            if summary:
+                print(f"    摘要: {summary[:80]}")
+    else:
+        print('- 没有需要执行的动作')
+
+    index_pages = report.get('index_pages', [])
+    if index_pages:
+        print(f"- 预计索引页面: {', '.join(index_pages)}")
+
+    print('- dry-run 不会修改 wiki、索引、时间戳或备份目录')
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description='个人知识库管理系统 CLI。',
@@ -68,11 +107,13 @@ def main() -> None:
     build_parser.add_argument('--path', default='.', help='知识库路径')
     build_parser.add_argument('--backend', default='openai', help='LLM 后端: openai, anthropic, ollama, mock')
     build_parser.add_argument('--clean', action='store_true', help='构建前清空现有 wiki')
+    build_parser.add_argument('--dry-run', action='store_true', help='只预览将执行的动作，不写入文件')
 
     # update 命令
     update_parser = subparsers.add_parser('update', help='增量更新 wiki')
     update_parser.add_argument('--path', default='.', help='知识库路径')
     update_parser.add_argument('--backend', default='openai', help='LLM 后端: openai, anthropic, ollama, mock')
+    update_parser.add_argument('--dry-run', action='store_true', help='只预览将执行的动作，不写入文件')
 
     # ask 命令
     ask_parser = subparsers.add_parser('ask', help='提问并生成回答')
@@ -96,6 +137,7 @@ def main() -> None:
     # archive 命令
     archive_parser = subparsers.add_parser('archive', help='归档 outputs 内容到 wiki')
     archive_parser.add_argument('--path', default='.', help='知识库路径')
+    archive_parser.add_argument('--backend', help='可选 LLM 后端: openai, anthropic, ollama, mock')
 
     args = parser.parse_args()
     command = args.command
@@ -125,8 +167,11 @@ def main() -> None:
                 return
             
             builder = WikiBuilder(root, llm_client)
-            builder.build_full(clean=args.clean)
-            print('wiki 构建完成')
+            report = builder.build_full(clean=args.clean, dry_run=args.dry_run)
+            if args.dry_run:
+                _print_dry_run_report(report)
+            else:
+                print('wiki 构建完成')
 
         elif command == 'update':
             _configure_file_logging(path)
@@ -140,8 +185,11 @@ def main() -> None:
                 return
             
             builder = WikiBuilder(root, llm_client)
-            builder.update_incremental()
-            print('wiki 更新完成')
+            report = builder.update_incremental(dry_run=args.dry_run)
+            if args.dry_run:
+                _print_dry_run_report(report)
+            else:
+                print('wiki 更新完成')
 
         elif command == 'ask':
             _configure_file_logging(path)
@@ -210,7 +258,18 @@ def main() -> None:
         elif command == 'archive':
             _configure_file_logging(path)
             logger.info('执行命令: archive')
-            result = archive_outputs(path)
+            selector = None
+            if args.backend:
+                try:
+                    root = _resolve_root(args.path)
+                    llm_client = _create_root_llm_client(root, args.backend)
+                    selector = LLMArchiveSelector(llm_client, root / WIKI_DIR_NAME)
+                except LLMClientError as e:
+                    logger.error(str(e))
+                    print(f'错误：{e}')
+                    return
+
+            result = archive_outputs(path, selector=selector)
             print('archive 归档完成')
             print(f"处理输出文件: {result['processed_outputs']}")
             print(f"新增归档记录: {result['archived_entries']}")
