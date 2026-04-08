@@ -84,6 +84,15 @@ ollama serve
 > - [Anthropic API Keys](https://console.anthropic.com/)
 > - [Ollama 本地部署](https://ollama.ai/)
 
+### 方式 D：离线 Mock（本地命令校验）
+
+```bash
+python kb.py build --backend mock
+python kb.py ask "根据知识库总结重点" --backend mock
+```
+
+适合在没有外部 API 和密钥时验证 `kb.py` 命令链路。
+
 ## 4️⃣ 构建 Wiki
 
 使用 LLM 将原始素材组织成结构化知识网络：
@@ -95,6 +104,7 @@ python kb.py build --backend openai
 # 或使用其他后端
 python kb.py build --backend anthropic
 python kb.py build --backend ollama
+python kb.py build --backend mock
 ```
 
 系统会：
@@ -123,9 +133,10 @@ python kb.py ask "根据知识库，怎样开始学习 Python?"
 ```
 
 系统会：
-1. 🔍 搜索相关页面
-2. 🤖 调用 LLM 基于知识库内容生成答案
-3. 💾 自动保存答案到 `outputs/`
+1. 🔍 搜索候选页面
+2. 🤖 调用 LLM 精选最相关页面
+3. 🧠 基于精选上下文生成答案
+4. 💾 自动保存答案到 `outputs/`
 
 答案会保存为：`outputs/20250218_1432_问题摘要.md`
 
@@ -140,6 +151,9 @@ python kb.py health --backend openai
 - 🏚️ 孤立页面（没被引用的页面）
 - 📝 缺少摘要
 - 🔄 重复内容
+- 📎 未引用 raw 素材
+- ⏰ 过时页面
+- ⚠️ 页面矛盾检测（LLM 失败时自动降级）
 
 生成的报告：
 - `wiki/HEALTH_REPORT.md` - 可读格式
@@ -175,6 +189,9 @@ python kb.py search "关键词"
 
 # 健康检查
 python kb.py health --backend openai --fix
+
+# 归档输出回流 wiki
+python kb.py archive
 
 # 获取帮助
 python kb.py --help
@@ -228,6 +245,10 @@ python kb.py health --fix  # 检查并修复问题
 ### "build 速度很慢"
 
 → 这是正常的，长时间的 API 调用。可以使用 `--clean` 标志进行完全重建。
+
+### "我只是想本地验证命令"
+
+→ 使用 `--backend mock`，不依赖外部 API Key。
 
 ### "搜索结果为空"
 

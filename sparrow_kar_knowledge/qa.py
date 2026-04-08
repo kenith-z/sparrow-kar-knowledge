@@ -29,9 +29,9 @@ class QASystem:
         """回答问题"""
         logger.info(f'处理问题: {question}')
         
-        # 第一步：搜索相关页面
+        # 第一步：本地检索候选页面
         self.search_engine.build_index()  # 确保索引是最新的
-        search_results = self.search_engine.search(question, limit=5)
+        search_results = self.search_engine.search(question, limit=10)
         logger.info(f'搜索到 {len(search_results)} 个相关页面')
         if search_results:
             for result in search_results[:3]:
@@ -41,10 +41,14 @@ class QASystem:
             logger.warning('没有找到相关页面')
             answer = '抱歉，知识库中没有找到相关内容。请尝试：\n1. 检查原始文件是否已添加到 raw/ 目录\n2. 运行 `python kb.py build` 生成 wiki\n3. 使用更具体的关键词搜索'
         else:
-            # 第二步：使用 LLM 精选相关页面并生成答案
-            answer = self._generate_answer_with_context(question, search_results)
+            # 第二步：LLM 精选页面
+            selected_results = self._select_relevant_results(question, search_results, top_k=5)
+            logger.info(f'LLM 精选后使用 {len(selected_results)} 个页面生成答案')
+
+            # 第三步：使用精选上下文生成答案
+            answer = self._generate_answer_with_context(question, selected_results)
         
-        # 第三步：保存答案
+        # 第四步：保存答案
         output_path = None
         if save:
             output_path = OutputFormatter.save_answer(self.root, question, answer, format_type)
@@ -52,8 +56,59 @@ class QASystem:
         
         return answer, output_path
 
+    def _select_relevant_results(self, question: str, search_results: list[dict], top_k: int) -> list[dict]:
+        """从候选搜索结果中使用 LLM 精选页面。"""
+        if not search_results:
+            return []
+
+        page_summaries = {
+            result.get('page', ''): result.get('summary', '')
+            for result in search_results
+            if result.get('page')
+        }
+
+        selected_pages: list[str] = []
+        try:
+            selected_pages = self.llm_client.select_relevant_pages(
+                question,
+                page_summaries,
+                top_k=min(top_k, len(page_summaries)),
+            )
+        except Exception as e:
+            logger.warning(f'LLM 精选页面失败，回退本地排序: {e}')
+
+        if not selected_pages:
+            return search_results[:top_k]
+
+        indexed_results = {
+            self._normalize_page_name(result.get('page', '')): result
+            for result in search_results
+            if result.get('page')
+        }
+
+        final_results: list[dict] = []
+        seen_pages: set[str] = set()
+
+        for page in selected_pages:
+            matched = indexed_results.get(self._normalize_page_name(page))
+            if not matched:
+                continue
+            page_name = matched.get('page', '')
+            if page_name and page_name not in seen_pages:
+                final_results.append(matched)
+                seen_pages.add(page_name)
+
+        return final_results[:top_k] if final_results else search_results[:top_k]
+
+    @staticmethod
+    def _normalize_page_name(name: str) -> str:
+        value = (name or '').strip()
+        if value.lower().endswith('.md'):
+            value = value[:-3]
+        return value.lower()
+
     def _generate_answer_with_context(self, question: str, search_results: list[dict]) -> str:
-        """使用搜索结果作为上下文生成答案"""
+        """使用精选结果作为上下文生成答案。"""
         # 获取相关页面的完整内容
         relevant_pages = {}
         for result in search_results:
@@ -72,8 +127,13 @@ class QASystem:
                     break
                 except Exception as e:
                     logger.warning(f'读取页面 {page_path.name} 失败: {e}')
+
+        if not relevant_pages:
+            logger.warning('未能读取到任何候选页面内容')
+            return '抱歉，已找到候选页面，但读取上下文失败。请检查 wiki 页面文件是否存在且可读。'
         
         # 构建 prompt
+        selected_page_names = ', '.join(relevant_pages.keys())
         context_text = '\n\n'.join(
             f'【{name}】\n{content}' for name, content in relevant_pages.items()
         )
@@ -85,6 +145,8 @@ class QASystem:
 {context_text}
 
 用户问题：{question}
+
+本次使用页面：{selected_page_names}
 
 请提供详细、有条理的答案，并在适当的地方引用知识库中的内容。
 如果内容涉及多个相关主题，请分别说明。"""

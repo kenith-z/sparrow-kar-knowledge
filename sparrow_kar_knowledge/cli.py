@@ -2,8 +2,9 @@ import argparse
 import logging
 from pathlib import Path
 
+from .archive import archive_outputs
 from .builder import WikiBuilder
-from .constants import LLM_CONFIG_FILE
+from .constants import LLM_CONFIG_FILE, LOGS_DIR_NAME
 from .file_ops import init_workspace
 from .health import HealthChecker
 from .llm_client import LLMClientError, create_llm_client
@@ -28,6 +29,23 @@ def _create_root_llm_client(root: Path, backend: str):
     return create_llm_client(backend, config_file=str(root / LLM_CONFIG_FILE))
 
 
+def _configure_file_logging(root: Path) -> None:
+    logs_dir = root / LOGS_DIR_NAME
+    logs_dir.mkdir(parents=True, exist_ok=True)
+    log_file = logs_dir / 'kb.log'
+    root_logger = logging.getLogger()
+    log_file_path = str(log_file.resolve())
+
+    for handler in root_logger.handlers:
+        if isinstance(handler, logging.FileHandler) and getattr(handler, 'baseFilename', '') == log_file_path:
+            return
+
+    file_handler = logging.FileHandler(log_file, encoding='utf-8')
+    file_handler.setLevel(logging.INFO)
+    file_handler.setFormatter(logging.Formatter('%(asctime)s - %(name)s - %(levelname)s - %(message)s'))
+    root_logger.addHandler(file_handler)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description='个人知识库管理系统 CLI。',
@@ -48,19 +66,19 @@ def main() -> None:
     # build 命令
     build_parser = subparsers.add_parser('build', help='全量构建 wiki')
     build_parser.add_argument('--path', default='.', help='知识库路径')
-    build_parser.add_argument('--backend', default='openai', help='LLM 后端: openai, anthropic, ollama')
+    build_parser.add_argument('--backend', default='openai', help='LLM 后端: openai, anthropic, ollama, mock')
     build_parser.add_argument('--clean', action='store_true', help='构建前清空现有 wiki')
 
     # update 命令
     update_parser = subparsers.add_parser('update', help='增量更新 wiki')
     update_parser.add_argument('--path', default='.', help='知识库路径')
-    update_parser.add_argument('--backend', default='openai', help='LLM 后端')
+    update_parser.add_argument('--backend', default='openai', help='LLM 后端: openai, anthropic, ollama, mock')
 
     # ask 命令
     ask_parser = subparsers.add_parser('ask', help='提问并生成回答')
     ask_parser.add_argument('question', nargs='+', help='问题内容')
     ask_parser.add_argument('--path', default='.', help='知识库路径')
-    ask_parser.add_argument('--backend', default='openai', help='LLM 后端')
+    ask_parser.add_argument('--backend', default='openai', help='LLM 后端: openai, anthropic, ollama, mock')
     ask_parser.add_argument('-o', '--output', help='保存输出的格式: markdown, marp, json')
     ask_parser.add_argument('--no-save', action='store_true', help='不保存到 outputs/')
 
@@ -72,7 +90,7 @@ def main() -> None:
     # health 命令
     health_parser = subparsers.add_parser('health', help='健康检查')
     health_parser.add_argument('--path', default='.', help='知识库路径')
-    health_parser.add_argument('--backend', default='openai', help='LLM 后端')
+    health_parser.add_argument('--backend', default='openai', help='LLM 后端: openai, anthropic, ollama, mock')
     health_parser.add_argument('--fix', action='store_true', help='尝试自动修复')
 
     # archive 命令
@@ -86,6 +104,8 @@ def main() -> None:
     try:
         if command == 'init':
             init_workspace(path)
+            _configure_file_logging(path)
+            logger.info('执行命令: init')
             topics = args.topics if args.topics else []
             initialize_knowledge_base(path, args.name, args.description, topics)
             print(f'已初始化知识库：{path}')
@@ -94,6 +114,8 @@ def main() -> None:
             return
 
         elif command == 'build':
+            _configure_file_logging(path)
+            logger.info('执行命令: build')
             try:
                 root = _resolve_root(args.path)
                 llm_client = _create_root_llm_client(root, args.backend)
@@ -107,6 +129,8 @@ def main() -> None:
             print('wiki 构建完成')
 
         elif command == 'update':
+            _configure_file_logging(path)
+            logger.info('执行命令: update')
             try:
                 root = _resolve_root(args.path)
                 llm_client = _create_root_llm_client(root, args.backend)
@@ -120,6 +144,8 @@ def main() -> None:
             print('wiki 更新完成')
 
         elif command == 'ask':
+            _configure_file_logging(path)
+            logger.info('执行命令: ask')
             try:
                 root = _resolve_root(args.path)
                 llm_client = _create_root_llm_client(root, args.backend)
@@ -149,6 +175,8 @@ def main() -> None:
                     print(f'\n建议添加新页面: {", ".join(insights)}')
 
         elif command == 'search':
+            _configure_file_logging(path)
+            logger.info('执行命令: search')
             query = ' '.join(args.query)
             search_engine = SearchEngine(path)
             results = search_engine.search(query, limit=10)
@@ -162,6 +190,8 @@ def main() -> None:
                 print('未找到相关页面')
 
         elif command == 'health':
+            _configure_file_logging(path)
+            logger.info('执行命令: health')
             try:
                 root = _resolve_root(args.path)
                 llm_client = _create_root_llm_client(root, args.backend)
@@ -178,7 +208,17 @@ def main() -> None:
                 print('详见: wiki/HEALTH_REPORT.md')
 
         elif command == 'archive':
-            print('archive 命令尚未完全实现')
+            _configure_file_logging(path)
+            logger.info('执行命令: archive')
+            result = archive_outputs(path)
+            print('archive 归档完成')
+            print(f"处理输出文件: {result['processed_outputs']}")
+            print(f"新增归档记录: {result['archived_entries']}")
+            print(f"已跳过已归档记录: {result['skipped_already_archived']}")
+            if result['touched_pages']:
+                print(f"更新页面: {', '.join(result['touched_pages'])}")
+            if result['unmatched_files']:
+                print(f"未匹配输出: {', '.join(result['unmatched_files'])}")
 
         else:
             print(f'未知命令: {command}')

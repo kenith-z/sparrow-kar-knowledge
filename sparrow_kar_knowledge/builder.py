@@ -82,11 +82,7 @@ class WikiBuilder:
                     # 提取摘要和关键词
                     summary = self._extract_summary(content)
                     keywords = self._extract_keywords(content)
-                    index_data['pages'].append({
-                        'name': page_name,
-                        'summary': summary,
-                        'keywords': keywords,
-                    })
+                    self._upsert_index_page(index_data, page_name, summary, keywords)
             
             # 更新索引
             self._update_index(index_data)
@@ -162,19 +158,16 @@ class WikiBuilder:
                     # 提取摘要和关键词
                     summary = self._extract_summary(content)
                     keywords = self._extract_keywords(content)
-                    index_data['pages'].append({
-                        'name': page_name,
-                        'summary': summary,
-                        'keywords': keywords,
-                    })
+                    self._upsert_index_page(index_data, page_name, summary, keywords)
                 elif action['type'] == 'update_page':
-                    # 这里可以实现更新现有页面的逻辑
-                    # 暂时简单处理：重新创建
                     page_name = action['filename'].replace('.md', '')
                     content = action['content']
                     filepath = self.wiki_dir / action['filename']
                     write_text(filepath, content)
                     logger.info(f'更新页面: {page_name}')
+                    summary = self._extract_summary(content)
+                    keywords = self._extract_keywords(content)
+                    self._upsert_index_page(index_data, page_name, summary, keywords)
             
             # 更新索引
             self._update_index(index_data)
@@ -357,8 +350,33 @@ class WikiBuilder:
         
         return keywords[:5]
 
+    def _upsert_index_page(self, index_data: dict, page_name: str, summary: str, keywords: list[str]) -> None:
+        """按页面名更新或插入索引，避免重复记录。"""
+        pages = index_data.setdefault('pages', [])
+        for page in pages:
+            if page.get('name') == page_name:
+                page['summary'] = summary
+                page['keywords'] = keywords
+                return
+
+        pages.append({
+            'name': page_name,
+            'summary': summary,
+            'keywords': keywords,
+        })
+
     def _update_index(self, index_data: dict) -> None:
         """更新 INDEX.md 和 INDEX.json"""
+        deduplicated_pages: list[dict] = []
+        seen_pages: set[str] = set()
+        for page in index_data.get('pages', []):
+            page_name = page.get('name')
+            if not page_name or page_name in seen_pages:
+                continue
+            deduplicated_pages.append(page)
+            seen_pages.add(page_name)
+
+        index_data = {'pages': deduplicated_pages}
         # 更新 INDEX.json
         index_json_path = self.wiki_dir / INDEX_JSON_FILE
         write_text(index_json_path, json.dumps(index_data, ensure_ascii=False, indent=2))

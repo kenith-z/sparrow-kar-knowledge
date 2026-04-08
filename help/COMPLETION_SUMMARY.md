@@ -16,13 +16,13 @@
 | `ask` - 提问系统 | ✅ 完成 | sparrow_kar_knowledge/qa.py |
 | `search` - 搜索引擎 | ✅ 完成 | sparrow_kar_knowledge/search_engine.py |
 | `health` - 健康检查 | ✅ 完成 | sparrow_kar_knowledge/health.py |
-| `archive` - 归档输出 | ⏳ 架构已设计，实现可选 | sparrow_kar_knowledge/qa.py |
+| `archive` - 归档输出 | ✅ 完成 | sparrow_kar_knowledge/archive.py |
 
 ### 辅助功能
 
 | 功能 | 模块 | 说明 |
 |------|------|------|
-| LLM 客户端 | sparrow_kar_knowledge/llm_client.py | 支持 OpenAI, Anthropic, Ollama |
+| LLM 客户端 | sparrow_kar_knowledge/llm_client.py | 支持 OpenAI, Anthropic, Ollama, Mock，并提供基础重试与调用统计 |
 | 文件操作 | sparrow_kar_knowledge/file_ops.py | 目录和文件管理 |
 | 输出格式化 | sparrow_kar_knowledge/output_formatter.py | Markdown, MARP, JSON |
 | 日志记录 | kb.py | 完整的操作日志 |
@@ -38,11 +38,12 @@
     ├── constants.py                       # 全局配置（完成）
     ├── file_ops.py                        # 文件操作（完成）
     ├── wiki_manager.py                    # Wiki 管理器（完成）
-    ├── llm_client.py                      # LLM 客户端（支持 3 种后端）
+    ├── llm_client.py                      # LLM 客户端（支持 4 种后端）
     ├── builder.py                         # 构建系统（完成）
     ├── qa.py                              # 问答系统（完成）
     ├── search_engine.py                   # 搜索引擎（完成）
     ├── health.py                          # 健康检查（完成）
+    ├── archive.py                         # 输出归档（完成）
     └── output_formatter.py                # 输出格式化（完成）
 ```
 
@@ -101,14 +102,23 @@ results = search_engine.search("关键词", limit=5)
 
 ### 4. 完整的健康检查
 
-实现了 4 层次的质量检查：
+实现了 7 类质量检查：
 
 - 💔 断链检测
 - 🏚️ 孤立页面检测
 - 📝 摘要检查
 - 🔄 重复内容检测
+- 📎 未引用 raw 素材检测
+- ⏰ 过时页面检测
+- ⚠️ 基于 LLM 的矛盾检测入口
 
-### 5. 自动备份机制
+### 5. 输出归档回流
+
+- 支持将 `outputs/` 中的 `.md/.txt/.json` 归档回 wiki
+- 优先使用显式 `[[页面]]` 链接定位目标
+- 通过归档标记保证幂等，重复执行不会重复写入
+
+### 6. 自动备份机制
 
 - 构建前自动备份
 - 多版本保留
@@ -300,7 +310,7 @@ class CustomLLMClient(LLMClient):
 
 - **代码行数**：约 1500+ 行
 - **核心模块**：10 个
-- **CLI 命令**：7 个 (6 个已完全实现)
+- **CLI 命令**：7 个 (7 个已实现)
 - **文档**：4 个详细文档
 - **演示脚本**：1 个完整演示
 
@@ -337,12 +347,11 @@ python kb.py health  # 定期检查质量
 
 （可选的增强功能）
 
-1. **Archive 功能完成** - 将 outputs 聚合回 wiki
-2. **Web UI 支持** - 添加简单的网页界面
-3. **实时监控** - Watch 模式自动更新
-4. **高级搜索** - BM25 算法优化、汉语分词库
-5. **可视化** - 知识图谱展示
-6. **导出功能** - 导出为 PDF、Epub 等格式
+1. **Web UI 支持** - 添加简单的网页界面
+2. **实时监控** - Watch 模式自动更新
+3. **高级搜索** - BM25 算法优化、汉语分词库
+4. **可视化** - 知识图谱展示
+5. **导出功能** - 导出为 PDF、Epub 等格式
 
 ## ✨ 总结
 

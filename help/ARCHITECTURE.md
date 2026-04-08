@@ -80,6 +80,7 @@ LLM 扮演"知识库管理员"的角色：
 - OpenAI GPT-3.5/GPT-4
 - Anthropic Claude
 - 本地 Ollama 模型
+- 离线 Mock 后端（用于命令链路验证）
 
 ### 2. 文件操作 (`sparrow_kar_knowledge/file_ops.py`)
 
@@ -225,13 +226,19 @@ QASystem
 ```
 HealthChecker
 ├── check_broken_links()
-│   └── 找出引用了不存在页面的 [[链接]]
+│   └── 找出引用了不存在页面或素材的 [[链接]]
 ├── check_orphaned_pages()
 │   └── 找出没被任何页面引用的页面
 ├── check_missing_summaries()
 │   └── 检查页面开头是否有摘要
-└── check_duplicated_content()
-    └── 检测内容相似或重复的页面
+├── check_duplicated_content()
+│   └── 检测内容相似或重复的页面
+├── check_unreferenced_raw_files()
+│   └── 找出未被 wiki 引用的 raw 素材
+├── check_stale_pages()
+│   └── 检查原始素材更新后未同步的页面
+└── check_contradictions_with_llm()
+    └── 通过 LLM 检测潜在矛盾，失败时自动降级
 ```
 
 **输出**：
@@ -265,7 +272,20 @@ OutputFormatter
 └── save_answer()             # 保存到 outputs/
 ```
 
-### 9. 主程序 (`kb.py` + `sparrow_kar_knowledge/cli.py`)
+### 9. 归档回流 (`sparrow_kar_knowledge/archive.py`)
+
+**职责**：将 `outputs/` 中的优质结果归档回 wiki 页面
+
+```
+ArchiveManager
+├── 扫描 outputs/ 中的 .md/.txt/.json
+├── 优先使用显式 [[页面]] 链接定位目标
+├── 回退到本地规则匹配页面
+├── 追加到页面的 ## 讨论与疑问
+└── 通过归档标记保证幂等
+```
+
+### 10. 主程序 (`kb.py` + `sparrow_kar_knowledge/cli.py`)
 
 **职责**：CLI 入口和命令路由
 
@@ -408,6 +428,8 @@ SearchEngine.search(query)
 }
 ```
 
+另外，`LLMClient` 还维护基础调用统计，包括请求次数、成功/失败次数、总尝试次数、重试次数和提示词字符数，便于观察调用成本与稳定性。
+
 ## 扩展点
 
 ### 支持新的文件格式
@@ -436,6 +458,10 @@ class OutputFormatter:
     def format_html(content: str) -> str:
         # 生成 HTML 输出
 ```
+
+### 输出图表与文件监视
+
+`matplotlib` 图表输出、`watchdog` 监视 `raw/` 变化等能力目前保留为扩展点，未纳入当前 CLI 主链路。
 
 ## 配置管理
 

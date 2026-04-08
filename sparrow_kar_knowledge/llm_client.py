@@ -1,6 +1,9 @@
-import os
 import json
 import logging
+import os
+import re
+import time
+from pathlib import Path
 from typing import Optional
 
 
@@ -13,14 +16,85 @@ class LLMClientError(Exception):
 
 class LLMClient:
     """抽象 LLM 客户端基类"""
-    def __init__(self, backend: str = 'openai', api_key: Optional[str] = None, model: Optional[str] = None) -> None:
+
+    def __init__(
+        self,
+        backend: str = 'openai',
+        api_key: Optional[str] = None,
+        model: Optional[str] = None,
+        max_retries: int = 2,
+        retry_base_delay: float = 0.5,
+    ) -> None:
         self.backend = backend
         self.api_key = api_key or os.getenv(f'{backend.upper()}_API_KEY')
         self.model = model
+        self.max_retries = max(0, int(max_retries))
+        self.retry_base_delay = max(0.0, float(retry_base_delay))
+        self._stats = {
+            'total_requests': 0,
+            'successful_requests': 0,
+            'failed_requests': 0,
+            'total_attempts': 0,
+            'retry_attempts': 0,
+            'total_prompt_chars': 0,
+            'last_error': '',
+        }
 
     def answer(self, prompt: str, **kwargs) -> str:
-        """调用 LLM 获取答案"""
+        """调用 LLM 获取答案（带重试和统计）"""
+        retries = kwargs.pop('max_retries', self.max_retries)
+        base_delay = kwargs.pop('retry_base_delay', self.retry_base_delay)
+        retries = max(0, int(retries))
+        base_delay = max(0.0, float(base_delay))
+
+        self._stats['total_requests'] += 1
+        self._stats['total_prompt_chars'] += len(prompt or '')
+
+        max_attempts = retries + 1
+        last_error: Exception | None = None
+
+        for attempt in range(1, max_attempts + 1):
+            self._stats['total_attempts'] += 1
+            try:
+                result = self._answer_once(prompt, **kwargs)
+                self._stats['successful_requests'] += 1
+                self._stats['last_error'] = ''
+                return result.strip() if isinstance(result, str) else str(result)
+            except Exception as e:
+                last_error = e
+                if attempt >= max_attempts:
+                    break
+
+                self._stats['retry_attempts'] += 1
+                delay = base_delay * (2 ** (attempt - 1))
+                logger.warning(
+                    'LLM 调用失败，准备重试 (%s/%s): %s',
+                    attempt,
+                    max_attempts,
+                    e,
+                )
+                if delay > 0:
+                    time.sleep(delay)
+
+        self._stats['failed_requests'] += 1
+        self._stats['last_error'] = str(last_error) if last_error else 'unknown'
+
+        if isinstance(last_error, LLMClientError):
+            raise last_error
+        raise LLMClientError(f'{self.backend} 调用失败: {last_error}')
+
+    def _answer_once(self, prompt: str, **kwargs) -> str:
+        """单次调用，不包含重试。"""
         raise NotImplementedError('LLM 后端尚未实现。')
+
+    def get_stats(self) -> dict:
+        """获取调用统计。"""
+        return dict(self._stats)
+
+    def reset_stats(self) -> None:
+        """重置调用统计。"""
+        for key in self._stats:
+            self._stats[key] = '' if key == 'last_error' else 0
 
     def summarize(self, texts: list[str]) -> str:
         """总结一组文本"""
@@ -43,17 +117,71 @@ class LLMClient:
 
 请只返回 JSON，不要其他文字。"""
         try:
-            result = self.answer(prompt)
-            data = json.loads(result)
-            return data.get('pages', [])[:top_k]
-        except (json.JSONDecodeError, KeyError):
+            result = self.answer(prompt, max_tokens=800)
+            cleaned = self._extract_json_text(result)
+            data = json.loads(cleaned)
+            raw_pages = data.get('pages', [])
+            if not isinstance(raw_pages, list):
+                return []
+
+            normalized_lookup = {
+                self._normalize_page_name(name): name for name in page_summaries.keys()
+            }
+            selected_pages: list[str] = []
+            for item in raw_pages:
+                candidate = str(item).strip()
+                normalized = self._normalize_page_name(candidate)
+                matched = normalized_lookup.get(normalized)
+                if matched and matched not in selected_pages:
+                    selected_pages.append(matched)
+
+            return selected_pages[:top_k]
+        except (json.JSONDecodeError, KeyError, TypeError, LLMClientError):
             return []
+
+    @staticmethod
+    def _extract_json_text(text: str) -> str:
+        cleaned = (text or '').strip()
+        if cleaned.startswith('```'):
+            parts = cleaned.split('```')
+            if len(parts) >= 2:
+                cleaned = parts[1].strip()
+                if cleaned.startswith('json'):
+                    cleaned = cleaned[4:].strip()
+
+        start_idx = cleaned.find('{')
+        end_idx = cleaned.rfind('}')
+        if start_idx != -1 and end_idx != -1 and end_idx > start_idx:
+            return cleaned[start_idx:end_idx + 1]
+
+        return cleaned
+
+    @staticmethod
+    def _normalize_page_name(name: str) -> str:
+        value = (name or '').strip()
+        if value.lower().endswith('.md'):
+            value = value[:-3]
+        return value.lower()
 
 
 class OpenAIClient(LLMClient):
     """OpenAI 客户端实现"""
-    def __init__(self, api_key: Optional[str] = None, model: str = 'gpt-3.5-turbo', base_url: Optional[str] = None) -> None:
-        super().__init__('openai', api_key, model)
+
+    def __init__(
+        self,
+        api_key: Optional[str] = None,
+        model: str = 'gpt-3.5-turbo',
+        base_url: Optional[str] = None,
+        max_retries: int = 2,
+        retry_base_delay: float = 0.5,
+    ) -> None:
+        super().__init__(
+            'openai',
+            api_key,
+            model,
+            max_retries=max_retries,
+            retry_base_delay=retry_base_delay,
+        )
         self.base_url = base_url
         if not self.api_key:
             raise LLMClientError('缺少 OPENAI_API_KEY 环境变量')
@@ -73,8 +201,8 @@ class OpenAIClient(LLMClient):
         except ImportError:
             raise LLMClientError('请安装 openai 库: pip install openai')
 
-    def answer(self, prompt: str, **kwargs) -> str:
-        """调用 OpenAI API"""
+    def _answer_once(self, prompt: str, **kwargs) -> str:
+        """调用 OpenAI API（单次）"""
         try:
             if self.use_new_api:
                 # 新版本API (v1.x)
@@ -106,8 +234,21 @@ class OpenAIClient(LLMClient):
 
 class AnthropicClient(LLMClient):
     """Anthropic Claude 客户端实现"""
-    def __init__(self, api_key: Optional[str] = None, model: str = 'claude-3-haiku-20240307') -> None:
-        super().__init__('anthropic', api_key, model)
+
+    def __init__(
+        self,
+        api_key: Optional[str] = None,
+        model: str = 'claude-3-haiku-20240307',
+        max_retries: int = 2,
+        retry_base_delay: float = 0.5,
+    ) -> None:
+        super().__init__(
+            'anthropic',
+            api_key,
+            model,
+            max_retries=max_retries,
+            retry_base_delay=retry_base_delay,
+        )
         if not self.api_key:
             raise LLMClientError('缺少 ANTHROPIC_API_KEY 环境变量')
         try:
@@ -116,8 +257,8 @@ class AnthropicClient(LLMClient):
         except ImportError:
             raise LLMClientError('请安装 anthropic 库: pip install anthropic')
 
-    def answer(self, prompt: str, **kwargs) -> str:
-        """调用 Anthropic API"""
+    def _answer_once(self, prompt: str, **kwargs) -> str:
+        """调用 Anthropic API（单次）"""
         try:
             message = self.client.messages.create(
                 model=self.model,
@@ -133,8 +274,20 @@ class AnthropicClient(LLMClient):
 
 class OllamaClient(LLMClient):
     """本地 Ollama 客户端实现"""
-    def __init__(self, model: str = 'llama2', base_url: str = 'http://localhost:11434') -> None:
-        super().__init__('ollama', model=model)
+
+    def __init__(
+        self,
+        model: str = 'llama2',
+        base_url: str = 'http://localhost:11434',
+        max_retries: int = 2,
+        retry_base_delay: float = 0.5,
+    ) -> None:
+        super().__init__(
+            'ollama',
+            model=model,
+            max_retries=max_retries,
+            retry_base_delay=retry_base_delay,
+        )
         self.base_url = base_url
         try:
             import requests
@@ -142,8 +295,8 @@ class OllamaClient(LLMClient):
         except ImportError:
             raise LLMClientError('请安装 requests 库: pip install requests')
 
-    def answer(self, prompt: str, **kwargs) -> str:
-        """调用本地 Ollama 服务"""
+    def _answer_once(self, prompt: str, **kwargs) -> str:
+        """调用本地 Ollama 服务（单次）"""
         try:
             response = self.requests.post(
                 f'{self.base_url}/api/generate',
@@ -160,6 +313,119 @@ class OllamaClient(LLMClient):
             raise LLMClientError(f'Ollama 调用失败: {e}')
 
 
+class MockClient(LLMClient):
+    """离线 Mock 客户端实现，用于本地功能校验。"""
+
+    def __init__(self, model: str = 'mock-v1') -> None:
+        super().__init__('mock', model=model, max_retries=0, retry_base_delay=0)
+
+    def _answer_once(self, prompt: str, **kwargs) -> str:
+        if '返回 JSON 格式的页面列表' in prompt and '页面摘要' in prompt:
+            pages = self._extract_pages_from_summary_prompt(prompt)
+            return json.dumps({'pages': pages}, ensure_ascii=False)
+
+        if '提取 2-3 个可以创建新 wiki 页面的核心洞见' in prompt:
+            return json.dumps(
+                {
+                    'insights': [
+                        {'concept': '核心概念梳理', 'description': '建议整理高频主题定义'},
+                        {'concept': '知识关联补全', 'description': '建议补充页面间双向链接'},
+                    ]
+                },
+                ensure_ascii=False,
+            )
+
+        if '"actions"' in prompt and ('原始材料' in prompt or '新增/修改的素材内容' in prompt):
+            actions = self._build_actions(prompt)
+            return json.dumps({'actions': actions}, ensure_ascii=False)
+
+        return '这是 mock 后端生成的本地回答，可用于命令链路校验。'
+
+    def _build_actions(self, prompt: str) -> list[dict]:
+        blocks = self._extract_raw_blocks(prompt)
+        actions: list[dict] = []
+
+        for source_name, content in blocks:
+            title = self._extract_title(source_name, content)
+            filename = f'{title}.md'
+            page_content = (
+                f'# {title}\n\n'
+                '> 这是由 mock 后端基于本地素材生成的摘要页面。\n\n'
+                '## 来源\n'
+                f'- [[{source_name}]]\n\n'
+                '## 核心内容\n'
+                '- 该内容用于离线功能验证，不依赖外部 API。\n\n'
+                '## 相关概念\n'
+                f'- [[{title}]]\n'
+            )
+            actions.append(
+                {
+                    'type': 'create_page',
+                    'filename': filename,
+                    'content': page_content,
+                }
+            )
+
+        if actions:
+            return actions
+
+        fallback_title = 'Mock示例页面'
+        return [
+            {
+                'type': 'create_page',
+                'filename': f'{fallback_title}.md',
+                'content': (
+                    f'# {fallback_title}\n\n'
+                    '> mock 后端未检测到可解析素材，已生成默认页面。\n\n'
+                    '## 来源\n'
+                    '- [[unknown]]\n\n'
+                    '## 核心内容\n'
+                    '- 该页面用于保证 build/update 在离线模式下可运行。\n\n'
+                    '## 相关概念\n'
+                    '- [[离线校验]]\n'
+                ),
+            }
+        ]
+
+    @staticmethod
+    def _extract_raw_blocks(prompt: str) -> list[tuple[str, str]]:
+        pattern = re.compile(r'【([^\]】]+)】\n(.*?)(?=\n【|\Z)', re.DOTALL)
+        blocks: list[tuple[str, str]] = []
+        for name, content in pattern.findall(prompt):
+            source_name = name.strip()
+            if not source_name:
+                continue
+            blocks.append((source_name, content.strip()))
+        return blocks
+
+    @staticmethod
+    def _extract_title(source_name: str, content: str) -> str:
+        heading = re.search(r'^\s*#\s+(.+)$', content, flags=re.MULTILINE)
+        raw_title = heading.group(1).strip() if heading else Path(source_name).stem.strip()
+        sanitized = re.sub(r'[\\/:*?"<>|]', '_', raw_title).strip(' .')
+        return sanitized or 'Untitled'
+
+    @staticmethod
+    def _extract_pages_from_summary_prompt(prompt: str) -> list[str]:
+        page_names = re.findall(r'^\s*-\s*([^:\n]+)\s*:', prompt, flags=re.MULTILINE)
+        if not page_names:
+            return []
+
+        count_match = re.search(r'最相关的\s*(\d+)\s*个页面', prompt)
+        top_k = int(count_match.group(1)) if count_match else 5
+        top_k = max(1, top_k)
+
+        selected: list[str] = []
+        for name in page_names:
+            candidate = name.strip()
+            if candidate and candidate not in selected:
+                selected.append(candidate)
+            if len(selected) >= top_k:
+                break
+
+        return selected
+
+
 def create_llm_client(backend: str = 'openai', config_file: str = 'config/llm_config.json', **kwargs) -> LLMClient:
     """工厂函数：创建 LLM 客户端
     
@@ -172,6 +438,7 @@ def create_llm_client(backend: str = 'openai', config_file: str = 'config/llm_co
         'openai': OpenAIClient,
         'anthropic': AnthropicClient,
         'ollama': OllamaClient,
+        'mock': MockClient,
     }
     
     if backend not in backends:

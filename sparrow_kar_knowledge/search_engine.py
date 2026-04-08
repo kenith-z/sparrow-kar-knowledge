@@ -64,7 +64,7 @@ class SearchEngine:
                 HEALTH_REPORT_JSON_FILE,
                 '.gitkeep',
             ]:
-                page_name = page_file.name
+                page_name = page_file.stem
                 try:
                     content = read_text(page_file)
                     
@@ -119,6 +119,10 @@ class SearchEngine:
                     i += 1
                 if len(word) > 0:
                     words.add(word)
+                    if len(word) > 2:
+                        for ngram_size in range(2, len(word)):
+                            for start in range(0, len(word) - ngram_size + 1):
+                                words.add(word[start:start + ngram_size])
             
             else:
                 i += 1

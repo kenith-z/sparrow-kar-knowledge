@@ -5,7 +5,7 @@
 ## 🌟 特性
 
 - ✅ **完全自动化**：用户只需采集素材和提问，其他由 AI 完成
-- ✅ **多种 LLM 后端**：支持 OpenAI, Anthropic Claude, 本地 Ollama
+- ✅ **多种 LLM 后端**：支持 OpenAI, Anthropic Claude, 本地 Ollama, 离线 Mock
 - ✅ **智能搜索**：倒排索引快速定位相关内容
 - ✅ **健康检查**：自动检测 wiki 中的问题（断链、孤立页面等）
 - ✅ **闭环知识流**：采集 → 整理 → 问答 → 演化
@@ -93,6 +93,8 @@ export OPENAI_API_KEY="sk-..."
 
 ```bash
 python kb.py build --backend openai
+# 或离线校验
+python kb.py build --backend mock
 ```
 
 ### 4. 提问与搜索
@@ -150,7 +152,7 @@ python kb.py build \
 
 **选项**：
 - `--path`: 知识库路径（默认：当前目录）
-- `--backend`: LLM 后端：`openai`（默认）、`anthropic`、`ollama`
+- `--backend`: LLM 后端：`openai`（默认）、`anthropic`、`ollama`、`mock`
 - `--clean`: 构建前清空现有 wiki（会自动备份）
 
 **输出**：
@@ -170,7 +172,7 @@ python kb.py update --path . --backend openai
 
 **选项**：
 - `--path`: 知识库路径
-- `--backend`: LLM 后端
+- `--backend`: LLM 后端：`openai`、`anthropic`、`ollama`、`mock`
 
 ---
 
@@ -189,14 +191,15 @@ python kb.py ask "你的问题" \
 **选项**：
 - `question`: 问题内容（必需）
 - `--path`: 知识库路径
-- `--backend`: LLM 后端
+- `--backend`: LLM 后端：`openai`、`anthropic`、`ollama`、`mock`
 - `-o, --output`: 输出格式：`markdown`（默认）、`marp`、`json`
 - `--no-save`: 不保存到 `outputs/` 目录
 
 **工作流程**：
 1. 搜索相关页面（使用倒排索引）
 2. LLM 精选最相关的 3-5 个页面
-3. 生成答案并保存到 `outputs/`
+3. 读取精选页面全文生成答案
+4. 保存到 `outputs/`
 
 ---
 
@@ -226,10 +229,13 @@ python kb.py health \
 ```
 
 **检查项**：
-1. 💔 **断链检测** - 引用了不存在的页面
+1. 💔 **断链检测** - 引用了不存在的页面或素材
 2. 🏚️ **孤立页面** - 没有被其他页面引用
 3. 📝 **缺少摘要** - 页面缺少开头的摘要段落
 4. 🔄 **重复内容** - 相似或重复的页面内容
+5. 📎 **未引用素材** - `raw/` 中的素材没有被任何 wiki 页面引用
+6. ⏰ **过时页面** - 来源素材已更新但 wiki 页面未同步
+7. ⚠️ **矛盾检测** - 通过 LLM 检查页面间潜在冲突（失败时自动降级跳过）
 
 **输出**：
 - `wiki/HEALTH_REPORT.md` - 可读格式的报告
@@ -242,13 +248,12 @@ python kb.py health \
 
 ### archive - 归档输出
 
-将 `outputs/` 中的优质回答合并到 wiki。
+将 `outputs/` 中的优质回答合并到 wiki，对已归档内容保持幂等跳过。
 
 ```bash
 python kb.py archive --path .
 ```
-
-*注：此功能开发中*
+系统会优先使用显式 `[[页面]]` 链接匹配目标页面，随后回退到本地规则匹配，并把内容追加到对应 wiki 页面的 `## 讨论与疑问`。
 
 ## 🔌 LLM 后端配置
 
@@ -275,6 +280,15 @@ ollama serve
 # 在另一个终端运行
 python kb.py build --backend ollama
 ```
+
+### 离线 Mock
+
+```bash
+python kb.py build --backend mock
+python kb.py ask "根据知识库总结核心观点" --backend mock
+```
+
+适合在没有 API Key 的环境里做命令链路自测。
 
 ## 📊 Wiki 页面格式
 
@@ -328,12 +342,13 @@ python demo.py
 | `kb.py` | CLI 入口和命令路由 |
 | `sparrow_kar_knowledge/constants.py` | 全局配置和常数 |
 | `sparrow_kar_knowledge/file_ops.py` | 文件系统操作 |
-| `sparrow_kar_knowledge/llm_client.py` | LLM 后端抽象（OpenAI, Anthropic, Ollama） |
+| `sparrow_kar_knowledge/llm_client.py` | LLM 后端抽象（OpenAI, Anthropic, Ollama, Mock） |
 | `sparrow_kar_knowledge/wiki_manager.py` | Wiki 页面管理和模板 |
 | `sparrow_kar_knowledge/builder.py` | Build/Update 逻辑 |
 | `sparrow_kar_knowledge/qa.py` | 问答系统 |
 | `sparrow_kar_knowledge/search_engine.py` | 倒排索引搜索 |
 | `sparrow_kar_knowledge/health.py` | 健康检查 |
+| `sparrow_kar_knowledge/archive.py` | 输出归档回流到 wiki |
 | `sparrow_kar_knowledge/output_formatter.py` | 输出格式化（Markdown, MARP, JSON） |
 
 ## 📝 工作流程示例
@@ -371,7 +386,7 @@ raw/*.md → 扫描所有文件
 - ✅ 自动备份 wiki 到 `wiki_backup/`
 - ✅ LLM 写操作前自动备份
 - ✅ 操作日志记录到 `logs/`
-- ✅ 频率控制和 Token 用量统计
+- ✅ 基础重试和调用统计
 - ✅ LLM 对 `raw/` 只读，无法修改原始文件
 
 ## 🤝 集成 Obsidian
@@ -397,14 +412,7 @@ raw/*.md → 扫描所有文件
 安装依赖：
 
 ```bash
-# OpenAI
-pip install openai
-
-# Anthropic
-pip install anthropic
-
-# Ollama（需要 requests）
-pip install requests
+pip install -r requirements.txt
 ```
 
 ## 🐛 故障排除
