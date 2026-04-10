@@ -5,6 +5,8 @@ from .file_ops import write_text
 
 
 def knowledge_base_template(title: str, description: str, topics: list[str]) -> str:
+    """生成 `config/KNOWLEDGE_BASE.md` 的默认模板内容。"""
+    # 将关注主题格式化为 Markdown 列表，便于用户直接修改。
     topic_lines = '\n'.join(f'- {topic}' for topic in topics)
     return f'''# {title}
 
@@ -39,12 +41,16 @@ def knowledge_base_template(title: str, description: str, topics: list[str]) -> 
 
 
 def index_template() -> str:
+    """生成 `wiki/INDEX.md` 的初始占位内容。"""
     return '# 知识库目录\n\n- 这是一个自动生成的索引文件。\n\n请在 `kb.py` 中运行 `build` 或 `update` 后刷新。\n'
 
 
 def initialize_knowledge_base(root: Path, title: str, description: str, topics: list[str]) -> None:
+    """初始化知识库说明书和初始索引文件。"""
+    # 统一转成绝对路径，避免调用方用相对路径时写入位置不一致。
     root = root.resolve()
     knowledge_base_path = root / KNOWLEDGE_BASE_FILE
     index_path = root / WIKI_DIR_NAME / INDEX_FILE
+    # 同时生成知识库说明和空索引，保证 init 后可直接 build。
     write_text(knowledge_base_path, knowledge_base_template(title, description, topics or DEFAULT_TOPICS))
     write_text(index_path, index_template())

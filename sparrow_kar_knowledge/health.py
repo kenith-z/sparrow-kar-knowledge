@@ -5,7 +5,14 @@ import logging
 import re
 from pathlib import Path
 
-from .constants import HEALTH_REPORT_JSON_FILE, HEALTH_REPORT_MD_FILE, INDEX_FILE, INDEX_JSON_FILE, WIKI_DIR_NAME
+from .constants import (
+    HEALTH_REPORT_JSON_FILE,
+    HEALTH_REPORT_MD_FILE,
+    INDEX_FILE,
+    INDEX_JSON_FILE,
+    LAST_UPDATE_FILE,
+    WIKI_DIR_NAME,
+)
 from .file_ops import list_raw_files, read_text, write_text
 from .llm_client import LLMClient, LLMClientError
 
@@ -24,10 +31,35 @@ EXCLUDED_WIKI_FILES = {
 SUMMARY_PLACEHOLDER = '摘要：待补充。'
 
 
+def get_pending_raw_update_files(root: Path) -> list[Path]:
+    """返回自上次 build/update 之后新增或修改的 raw 素材。"""
+    raw_files = sorted(list_raw_files(root))
+    if not raw_files:
+        return []
+
+    last_update_file = root / LAST_UPDATE_FILE
+    last_update_time = 0.0
+    if last_update_file.exists():
+        try:
+            last_update_time = float(read_text(last_update_file).strip())
+        except (OSError, ValueError):
+            last_update_time = 0.0
+
+    pending_files: list[Path] = []
+    for raw_file in raw_files:
+        try:
+            if raw_file.stat().st_mtime > last_update_time:
+                pending_files.append(raw_file)
+        except OSError:
+            continue
+    return pending_files
+
+
 class HealthChecker:
     """Wiki 健康检查。"""
 
     def __init__(self, root: Path, llm_client: LLMClient) -> None:
+        """初始化健康检查器和运行期状态。"""
         self.root = root
         self.llm_client = llm_client
         self.wiki_dir = root / WIKI_DIR_NAME
@@ -50,16 +82,19 @@ class HealthChecker:
         return self._generate_report()
 
     def _run_all_checks(self) -> None:
+        """按固定顺序执行全部健康检查项。"""
         self.issues = []
         self.check_broken_links()
         self.check_orphaned_pages()
         self.check_missing_summaries()
         self.check_duplicated_content()
         self.check_unreferenced_raw_files()
+        self.check_pending_raw_updates()
         self.check_stale_pages()
         self.check_contradictions_with_llm()
 
     def _iter_wiki_pages(self) -> list[Path]:
+        """返回所有需要参与检查的 wiki 页面。"""
         if not self.wiki_dir.exists():
             return []
         return [
@@ -70,10 +105,12 @@ class HealthChecker:
 
     @staticmethod
     def _extract_links(content: str) -> list[str]:
+        """提取页面中的 `[[链接]]` 目标。"""
         return re.findall(r'\[\[([^\]]+)\]\]', content)
 
     @staticmethod
     def _normalize_wiki_name(name: str) -> str:
+        """把 wiki 页面名统一转换为可比较的规范形式。"""
         value = Path(name.strip()).name
         if value.lower().endswith('.md'):
             value = value[:-3]
@@ -81,16 +118,20 @@ class HealthChecker:
 
     @staticmethod
     def _normalize_raw_name(name: str) -> str:
+        """把 raw 文件名统一转换为可比较的规范形式。"""
         return Path(name.strip()).name.lower()
 
     @staticmethod
     def _strip_trailing_punctuation(name: str) -> str:
+        """去掉链接末尾常见的中英文标点。"""
         return re.sub(r'[。！？!?,，、；;：:]+$', '', name.strip())
 
     def _get_wiki_lookup(self) -> dict[str, Path]:
+        """构建规范页面名到 wiki 路径的映射。"""
         return {self._normalize_wiki_name(page.name): page for page in self._iter_wiki_pages()}
 
     def _get_raw_lookup(self) -> dict[str, Path]:
+        """构建 raw 文件名与去后缀名两套索引映射。"""
         lookup: dict[str, Path] = {}
         for raw_file in list_raw_files(self.root):
             raw_name = raw_file.name
@@ -99,6 +140,7 @@ class HealthChecker:
         return lookup
 
     def _resolve_link(self, link: str, wiki_lookup: dict[str, Path], raw_lookup: dict[str, Path]) -> tuple[str, Path] | None:
+        """把一个链接解析为 wiki 或 raw 的实际文件路径。"""
         wiki_path = wiki_lookup.get(self._normalize_wiki_name(link))
         if wiki_path is not None:
             return 'wiki', wiki_path
@@ -113,6 +155,7 @@ class HealthChecker:
 
     @staticmethod
     def _extract_summary_text(content: str) -> str:
+        """提取页面标题之后的标准摘要文本。"""
         lines = [line.rstrip() for line in content.splitlines()]
         title_seen = False
         for line in lines:
@@ -130,6 +173,7 @@ class HealthChecker:
 
     @staticmethod
     def _build_summary_from_content(content: str, max_chars: int = 80) -> str:
+        """从正文推断一个可用于自动修复的摘要。"""
         lines = []
         for raw_line in content.splitlines():
             stripped = raw_line.strip()
@@ -139,6 +183,7 @@ class HealthChecker:
                 return stripped[1:].strip()[:max_chars]
             lines.append(stripped)
 
+        # 退化为拼接首批正文行，作为摘要候选。
         summary = ' '.join(lines)
         return summary[:max_chars].strip() or SUMMARY_PLACEHOLDER
 
@@ -231,6 +276,7 @@ class HealthChecker:
                 logger.warning(f'读取 {page_file.name} 失败: {e}')
                 continue
 
+            # 通过粗粒度内容签名快速识别明显重复的页面。
             normalized = re.sub(r'\s+', ' ', content.strip().lower())
             signature = normalized[:800]
             signatures[signature].append(page_file.name)
@@ -266,6 +312,7 @@ class HealthChecker:
                 if resolved is not None and resolved[0] == 'raw':
                     referenced_raw.add(resolved[1])
 
+        # raw_lookup 中同一文件会有多种键，需要先按绝对路径去重。
         unique_raw_files = {path.resolve() for path in raw_lookup.values()}
         for raw_file in sorted(unique_raw_files):
             if raw_file in referenced_raw:
@@ -274,6 +321,18 @@ class HealthChecker:
                 'type': 'unreferenced_raw_source',
                 'page': raw_file.name,
                 'detail': '该 raw 素材尚未在任何 wiki 页面中引用',
+                'severity': 'warning',
+            })
+
+    def check_pending_raw_updates(self) -> None:
+        """检查 raw 中存在但尚未同步到 wiki/索引的新增或变更素材。"""
+        logger.info('检查待同步的 raw 素材...')
+
+        for raw_file in get_pending_raw_update_files(self.root):
+            self.issues.append({
+                'type': 'pending_raw_update',
+                'page': raw_file.name,
+                'detail': '该 raw 素材在上次 build/update 后发生新增或修改，建议先运行 `python kb.py update` 同步 wiki 与索引',
                 'severity': 'warning',
             })
 
@@ -291,6 +350,7 @@ class HealthChecker:
                 logger.warning(f'读取 {page_file.name} 失败: {e}')
                 continue
 
+            # 只要页面引用的任一 raw 更新时间更新，就视为该页面可能过时。
             page_mtime = page_file.stat().st_mtime
             linked_raw_files: list[Path] = []
             for link in self._extract_links(content):
@@ -375,6 +435,7 @@ class HealthChecker:
 
     @staticmethod
     def _extract_json_text(response: str) -> str:
+        """从 LLM 响应中抽取最可能的 JSON 主体。"""
         cleaned = (response or '').strip()
         if cleaned.startswith('```'):
             parts = cleaned.split('```')
@@ -480,6 +541,7 @@ class HealthChecker:
         return fixed_actions
 
     def _fix_link_formatting(self, content: str, wiki_lookup: dict[str, Path], raw_lookup: dict[str, Path]) -> str:
+        """把可解析的链接统一替换为规范写法。"""
         def replace_link(match: re.Match[str]) -> str:
             raw_link = match.group(1)
             resolved = self._resolve_link(raw_link, wiki_lookup, raw_lookup)
@@ -502,6 +564,7 @@ class HealthChecker:
         return re.sub(r'\[\[([^\]]+)\]\]', replace_link, content)
 
     def _inject_summary(self, content: str) -> str:
+        """在缺少摘要时向页面标题后插入占位摘要。"""
         summary = self._build_summary_from_content(content)
         if summary != SUMMARY_PLACEHOLDER:
             summary = SUMMARY_PLACEHOLDER

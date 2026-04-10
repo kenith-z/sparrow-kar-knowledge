@@ -25,6 +25,7 @@ class LLMClient:
         max_retries: int = 2,
         retry_base_delay: float = 0.5,
     ) -> None:
+        """初始化通用后端参数、认证信息和调用统计。"""
         self.backend = backend
         self.api_key = api_key or os.getenv(f'{backend.upper()}_API_KEY')
         self.model = model
@@ -42,6 +43,7 @@ class LLMClient:
 
     def answer(self, prompt: str, **kwargs) -> str:
         """调用 LLM 获取答案（带重试和统计）"""
+        # 允许单次调用覆盖默认重试参数，但最终仍做边界保护。
         retries = kwargs.pop('max_retries', self.max_retries)
         base_delay = kwargs.pop('retry_base_delay', self.retry_base_delay)
         retries = max(0, int(retries))
@@ -53,6 +55,7 @@ class LLMClient:
         max_attempts = retries + 1
         last_error: Exception | None = None
 
+        # 统一在基类里处理重试和统计，子类只专注一次实际调用。
         for attempt in range(1, max_attempts + 1):
             self._stats['total_attempts'] += 1
             try:
@@ -141,6 +144,7 @@ class LLMClient:
 
     @staticmethod
     def _extract_json_text(text: str) -> str:
+        """从可能带 Markdown 包装的文本中截取 JSON 主体。"""
         cleaned = (text or '').strip()
         if cleaned.startswith('```'):
             parts = cleaned.split('```')
@@ -158,6 +162,7 @@ class LLMClient:
 
     @staticmethod
     def _normalize_page_name(name: str) -> str:
+        """把页面名统一归一化为不带后缀的小写形式。"""
         value = (name or '').strip()
         if value.lower().endswith('.md'):
             value = value[:-3]
@@ -175,6 +180,7 @@ class OpenAIClient(LLMClient):
         max_retries: int = 2,
         retry_base_delay: float = 0.5,
     ) -> None:
+        """初始化 OpenAI 客户端并兼容新旧 SDK。"""
         super().__init__(
             'openai',
             api_key,
@@ -242,6 +248,7 @@ class AnthropicClient(LLMClient):
         max_retries: int = 2,
         retry_base_delay: float = 0.5,
     ) -> None:
+        """初始化 Anthropic 客户端。"""
         super().__init__(
             'anthropic',
             api_key,
@@ -282,6 +289,7 @@ class OllamaClient(LLMClient):
         max_retries: int = 2,
         retry_base_delay: float = 0.5,
     ) -> None:
+        """初始化本地 Ollama HTTP 客户端。"""
         super().__init__(
             'ollama',
             model=model,
@@ -317,9 +325,11 @@ class MockClient(LLMClient):
     """离线 Mock 客户端实现，用于本地功能校验。"""
 
     def __init__(self, model: str = 'mock-v1') -> None:
+        """初始化离线 mock 后端，默认不启用重试。"""
         super().__init__('mock', model=model, max_retries=0, retry_base_delay=0)
 
     def _answer_once(self, prompt: str, **kwargs) -> str:
+        """按 prompt 特征返回固定结构，覆盖主要命令链路。"""
         if '返回 JSON 格式的页面列表' in prompt and '页面摘要' in prompt:
             pages = self._extract_pages_from_summary_prompt(prompt)
             return json.dumps({'pages': pages}, ensure_ascii=False)
@@ -335,6 +345,7 @@ class MockClient(LLMClient):
                 ensure_ascii=False,
             )
 
+        # build/update 的 prompt 会进入这里，返回模拟动作列表。
         if '"actions"' in prompt and ('原始材料' in prompt or '新增/修改的素材内容' in prompt):
             actions = self._build_actions(prompt)
             return json.dumps({'actions': actions}, ensure_ascii=False)
@@ -342,6 +353,7 @@ class MockClient(LLMClient):
         return '这是 mock 后端生成的本地回答，可用于命令链路校验。'
 
     def _build_actions(self, prompt: str) -> list[dict]:
+        """从 build/update prompt 中提取素材块并生成模拟页面动作。"""
         blocks = self._extract_raw_blocks(prompt)
         actions: list[dict] = []
 
@@ -369,6 +381,7 @@ class MockClient(LLMClient):
         if actions:
             return actions
 
+        # 如果 prompt 里没有可识别素材，则给出兜底页面，保证链路可继续测试。
         fallback_title = 'Mock示例页面'
         return [
             {
@@ -389,6 +402,7 @@ class MockClient(LLMClient):
 
     @staticmethod
     def _extract_raw_blocks(prompt: str) -> list[tuple[str, str]]:
+        """从 prompt 中提取 `【文件名】正文` 形式的素材块。"""
         pattern = re.compile(r'【([^\]】]+)】\n(.*?)(?=\n【|\Z)', re.DOTALL)
         blocks: list[tuple[str, str]] = []
         for name, content in pattern.findall(prompt):
@@ -400,6 +414,7 @@ class MockClient(LLMClient):
 
     @staticmethod
     def _extract_title(source_name: str, content: str) -> str:
+        """优先用 Markdown 标题作为页面名，否则退回素材文件名。"""
         heading = re.search(r'^\s*#\s+(.+)$', content, flags=re.MULTILINE)
         raw_title = heading.group(1).strip() if heading else Path(source_name).stem.strip()
         sanitized = re.sub(r'[\\/:*?"<>|]', '_', raw_title).strip(' .')
@@ -407,6 +422,7 @@ class MockClient(LLMClient):
 
     @staticmethod
     def _extract_pages_from_summary_prompt(prompt: str) -> list[str]:
+        """从页面摘要选择 prompt 中提取前若干个页面名作为 mock 结果。"""
         page_names = re.findall(r'^\s*-\s*([^:\n]+)\s*:', prompt, flags=re.MULTILINE)
         if not page_names:
             return []
@@ -444,7 +460,7 @@ def create_llm_client(backend: str = 'openai', config_file: str = 'config/llm_co
     if backend not in backends:
         raise LLMClientError(f'不支持的后端: {backend}，可选: {list(backends.keys())}')
     
-    # 尝试从配置文件读取
+    # 先合并配置文件，再由显式 kwargs 覆盖，便于 CLI 注入局部参数。
     merged_kwargs = kwargs
     if config_file and os.path.exists(config_file):
         try:

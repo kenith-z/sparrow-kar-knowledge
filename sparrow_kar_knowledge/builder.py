@@ -28,6 +28,7 @@ class WikiBuilder:
     """Wiki 页面构建和更新"""
     
     def __init__(self, root: Path, llm_client: LLMClient) -> None:
+        """初始化构建器并缓存当前 raw 目录下的素材列表。"""
         self.root = root
         self.llm_client = llm_client
         self.wiki_dir = root / WIKI_DIR_NAME
@@ -67,7 +68,7 @@ class WikiBuilder:
             except Exception as e:
                 logger.warning(f'读取 {file_path} 失败: {e}')
         
-        # 调用 LLM 进行聚类和生成
+        # 读取知识库说明，作为聚类和页面生成的约束上下文。
         knowledge_base_path = self.root / KNOWLEDGE_BASE_FILE
         kb_content = read_text(knowledge_base_path) if knowledge_base_path.exists() else ''
         
@@ -82,6 +83,7 @@ class WikiBuilder:
             report['index_pages'] = [page['name'] for page in index_data['pages']]
 
             if not dry_run:
+                # clean 模式下先备份，再删除旧页面，最后更新索引和时间戳。
                 if clean and self.wiki_dir.exists():
                     backup_dir.mkdir(parents=True, exist_ok=True)
                     for md_file in removable_pages:
@@ -179,6 +181,7 @@ class WikiBuilder:
             raise
 
     def _get_clean_target_pages(self) -> list[Path]:
+        """返回 clean 模式下需要清理的 wiki 页面列表。"""
         if not self.wiki_dir.exists():
             return []
         return [
@@ -188,6 +191,7 @@ class WikiBuilder:
         ]
 
     def _apply_actions(self, actions: list[dict], index_data: dict, dry_run: bool) -> list[dict]:
+        """执行或预览 LLM 返回的页面动作，并同步更新索引数据。"""
         previews = []
         for action in actions:
             action_type = action.get('type', 'unknown')
@@ -196,6 +200,7 @@ class WikiBuilder:
             page_name = Path(filename).stem if filename else ''
 
             if action_type in {'create_page', 'update_page'} and filename:
+                # 每次动作都重新提取摘要和关键词，保证 INDEX.json 与页面正文一致。
                 summary = self._extract_summary(content)
                 keywords = self._extract_keywords(content)
                 self._upsert_index_page(index_data, page_name, summary, keywords)
@@ -206,6 +211,7 @@ class WikiBuilder:
                 })
 
                 if not dry_run:
+                    # dry-run 只返回预览，不真正落盘。
                     filepath = self.wiki_dir / filename
                     write_text(filepath, content)
                     logger.info(f'{"创建" if action_type == "create_page" else "更新"}页面: {page_name}')
@@ -220,6 +226,7 @@ class WikiBuilder:
 
     @staticmethod
     def _normalize_action_filename(filename: str) -> str:
+        """把 LLM 返回的文件名统一规范为 `.md` 页面名。"""
         cleaned = Path((filename or '').strip()).name
         if not cleaned:
             return ''
@@ -285,6 +292,7 @@ class WikiBuilder:
         raise LLMResponseParseError('LLM 返回的动作 JSON 无法解析，已终止本次写入，未更新时间戳。')
 
     def _try_parse_actions(self, response: str, log_errors: bool) -> list[dict] | None:
+        """尝试从 LLM 响应中解析 actions 数组。"""
         cleaned_response = self._strip_markdown_fence(response)
         start_idx = cleaned_response.find('{')
         end_idx = cleaned_response.rfind('}')
@@ -294,6 +302,7 @@ class WikiBuilder:
                 logger.error(f'未找到有效的 JSON 结构: {cleaned_response[:200]}...')
             return None
 
+        # 仅截取最外层 JSON，兼容模型前后夹带说明文字的场景。
         json_str = cleaned_response[start_idx:end_idx + 1]
         try:
             data = json.loads(json_str)
@@ -312,6 +321,7 @@ class WikiBuilder:
 
     @staticmethod
     def _strip_markdown_fence(response: str) -> str:
+        """去掉模型响应外层的 Markdown 代码块包装。"""
         cleaned = (response or '').strip()
         if cleaned.startswith('```'):
             parts = cleaned.split('```')
@@ -323,10 +333,12 @@ class WikiBuilder:
         return cleaned
 
     def _repair_llm_response(self, response: str) -> str | None:
+        """在动作 JSON 解析失败时，尝试让 LLM 进行一次结构修复。"""
         if not response or not response.strip():
             return None
 
         logger.warning('LLM 返回 JSON 解析失败，尝试自动修复...')
+        # 修复 prompt 只关心把结构拉回合法 JSON，不负责改变语义。
         repair_prompt = f"""你是一个 JSON 修复器。下面是一段知识库操作 JSON，但它可能包含未转义的反斜杠、缺失的引号、截断的代码块或其他格式错误。
 
 请在尽量不改变原始语义的前提下，将它修复为合法 JSON，并保持结构为：

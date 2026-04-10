@@ -14,6 +14,7 @@ class SearchEngine:
     """简单的倒排索引搜索引擎"""
     
     def __init__(self, wiki_root: Path) -> None:
+        """初始化搜索引擎并立即构建索引缓存。"""
         self.wiki_root = wiki_root
         self.index: dict[str, set[str]] = defaultdict(set)  # 词 -> 页面集合
         self.page_summaries: dict[str, str] = {}  # 页面 -> 摘要
@@ -30,7 +31,7 @@ class SearchEngine:
         self.page_summaries.clear()
         self.page_keywords.clear()
         
-        # 读取 INDEX.json（如果存在）以获取摘要和关键词
+        # 先读取 INDEX.json，优先复用构建阶段产出的摘要和关键词。
         index_json_path = wiki_dir / INDEX_JSON_FILE
         if index_json_path.exists():
             try:
@@ -40,7 +41,7 @@ class SearchEngine:
                     self.page_summaries[page_name] = page_data.get('summary', '')
                     self.page_keywords[page_name] = page_data.get('keywords', [])
                     
-                    # 对关键词进行索引
+                    # 关键词和页面名都要进入倒排索引，保证标题和标签都可命中。
                     for keyword in page_data.get('keywords', []):
                         words = self._tokenize(keyword)
                         for word in words:
@@ -55,7 +56,7 @@ class SearchEngine:
             except (json.JSONDecodeError, KeyError):
                 pass
         
-        # 扫描所有 wiki 页面文件（不包括 INDEX 文件）
+        # 再扫描实际页面内容，把正文词项补充进索引。
         for page_file in wiki_dir.iterdir():
             if page_file.is_file() and page_file.name not in [
                 INDEX_FILE,
@@ -68,7 +69,7 @@ class SearchEngine:
                 try:
                     content = read_text(page_file)
                     
-                    # 提取第一段作为摘要（如果不存在）
+                    # 若 INDEX.json 没有摘要，则退化为从正文首段提取。
                     if page_name not in self.page_summaries:
                         paragraphs = content.split('\n\n')
                         if len(paragraphs) > 1:
@@ -76,7 +77,7 @@ class SearchEngine:
                         else:
                             self.page_summaries[page_name] = paragraphs[0][:200]
                     
-                    # 分词并添加到索引
+                    # 正文分词用于提升搜索召回。
                     words = self._tokenize(content)
                     for word in words:
                         if len(word) > 1:  # 过滤单个字符
@@ -91,7 +92,7 @@ class SearchEngine:
         # 移除 Markdown 标记
         text = re.sub(r'[#*`_\-\[\]\(\){}]', ' ', text)
         
-        # 分词
+        # 按字符流扫描，分别处理英文连续词和中文词组。
         words = set()
         i = 0
         while i < len(text):
@@ -100,7 +101,7 @@ class SearchEngine:
                 i += 1
                 continue
             
-            # 英文单词
+            # 英文连续字母数字按单词处理。
             if char.isascii() and char.isalnum():
                 word = char
                 i += 1
@@ -110,7 +111,7 @@ class SearchEngine:
                 if len(word) > 1:  # 只保留长度>1的词
                     words.add(word)
             
-            # 中文词组
+            # 中文连续片段除了整词，还补 2..n-1 的 n-gram 以提高召回。
             elif self._is_chinese(char):
                 word = char
                 i += 1
@@ -136,15 +137,16 @@ class SearchEngine:
 
     def search(self, query: str, limit: int = 10) -> list[dict]:
         """搜索页面"""
+        # 查询词和索引词复用同一套分词策略，避免构建期和查询期不一致。
         query_words = self._tokenize(query)
         
-        # 找出匹配度最高的页面
+        # 统计每个页面命中的词数，作为最简单的相关性得分。
         page_scores: dict[str, int] = defaultdict(int)
         for word in query_words:
             for page in self.index.get(word, set()):
                 page_scores[page] += 1
         
-        # 排序并返回结果
+        # 只返回 Top-K，并附带摘要和关键词供上层展示。
         results = []
         for page, score in sorted(page_scores.items(), key=lambda x: -x[1])[:limit]:
             results.append({

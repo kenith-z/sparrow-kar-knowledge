@@ -11,14 +11,27 @@ from .search_engine import SearchEngine
 logger = logging.getLogger(__name__)
 
 
+CONTEXT_CHAR_BUDGET = 5000
+PAGE_CHAR_LIMIT = 2000
+
+
 class QASystem:
     """问答系统"""
-    
-    def __init__(self, root: Path, llm_client: LLMClient) -> None:
+
+    def __init__(
+        self,
+        root: Path,
+        llm_client: LLMClient,
+        context_char_budget: int = CONTEXT_CHAR_BUDGET,
+        page_char_limit: int = PAGE_CHAR_LIMIT,
+    ) -> None:
+        """初始化问答系统及其搜索、上下文预算参数。"""
         self.root = root
         self.llm_client = llm_client
         self.search_engine = SearchEngine(root)
         self.wiki_dir = root / WIKI_DIR_NAME
+        self.context_char_budget = max(500, int(context_char_budget))
+        self.page_char_limit = max(500, int(page_char_limit))
 
     def answer_question(
         self,
@@ -102,6 +115,7 @@ class QASystem:
 
     @staticmethod
     def _normalize_page_name(name: str) -> str:
+        """规范化页面名，兼容带 `.md` 或大小写差异的输入。"""
         value = (name or '').strip()
         if value.lower().endswith('.md'):
             value = value[:-3]
@@ -109,8 +123,12 @@ class QASystem:
 
     def _generate_answer_with_context(self, question: str, search_results: list[dict]) -> str:
         """使用精选结果作为上下文生成答案。"""
-        # 获取相关页面的完整内容
-        relevant_pages = {}
+        relevant_pages: dict[str, str] = {}
+        accumulated_chars = 0
+        truncated_pages: list[str] = []
+        omitted_pages: list[str] = []
+
+        # 按相关度顺序逐页装配上下文，超预算时停止追加。
         for result in search_results:
             page_name = result['page']
             candidate_paths = [self.wiki_dir / page_name]
@@ -123,22 +141,38 @@ class QASystem:
 
                 try:
                     page_content = read_text(page_path)
-                    relevant_pages[page_name] = page_content[:2000]  # 限制长度
+                    # 单页先做局部截断，再参与总预算计算。
+                    snippet = page_content[:self.page_char_limit]
+                    if len(page_content) > len(snippet):
+                        truncated_pages.append(page_name)
+
+                    # 总预算优先保证已纳入页面完整性，超出则直接省略后续页面。
+                    if accumulated_chars >= self.context_char_budget:
+                        omitted_pages.append(page_name)
+                        break
+
+                    if accumulated_chars + len(snippet) > self.context_char_budget:
+                        omitted_pages.append(page_name)
+                        break
+
+                    relevant_pages[page_name] = snippet
+                    accumulated_chars += len(snippet)
                     break
                 except Exception as e:
                     logger.warning(f'读取页面 {page_path.name} 失败: {e}')
 
         if not relevant_pages:
             logger.warning('未能读取到任何候选页面内容')
-            return '抱歉，已找到候选页面，但读取上下文失败。请检查 wiki 页面文件是否存在且可读。'
+            return self._build_degraded_answer(search_results)
         
-        # 构建 prompt
         selected_page_names = ', '.join(relevant_pages.keys())
         context_text = '\n\n'.join(
             f'【{name}】\n{content}' for name, content in relevant_pages.items()
         )
-        
-        prompt = f"""根据以下知识库内容，回答用户的问题。
+        # 将截断/省略情况显式写进 prompt，方便模型和用户理解上下文边界。
+        truncation_note = self._build_truncation_note(truncated_pages, omitted_pages)
+
+        prompt = f"""{truncation_note}根据以下知识库内容，回答用户的问题。
 如果知识库中没有相关信息，请明确说明。
 
 知识库内容：
@@ -149,17 +183,42 @@ class QASystem:
 本次使用页面：{selected_page_names}
 
 请提供详细、有条理的答案，并在适当的地方引用知识库中的内容。
-如果内容涉及多个相关主题，请分别说明。"""
-        
+如果内容涉及多个相关主题，请分别说明。
+因篇幅限制，部分内容可能被省略或截断。"""
+
         logger.info(f'生成的 prompt 长度: {len(prompt)}')
         logger.info(f'上下文包含的页面: {list(relevant_pages.keys())}')
-        
+
         try:
             answer = self.llm_client.answer(prompt, max_tokens=2000)
             return answer
         except Exception as e:
             logger.error(f'生成答案失败: {e}')
-            return f'生成答案时出错: {e}'
+            return self._build_degraded_answer(search_results)
+
+    def _build_degraded_answer(self, search_results: list[dict]) -> str:
+        """在 LLM 不可用时退化为本地搜索摘要说明。"""
+        if not search_results:
+            return 'AI 生成暂时不可用，未找到候选页面。请稍后重试。'
+        detail_lines = ['AI 生成暂时不可用，以下候选页面仍可提供线索：']
+        # 只展示最相关的少量结果，避免降级输出再次过长。
+        for result in search_results[:5]:
+            summary = result.get('summary') or '暂无摘要'
+            detail_lines.append(f"- {result['page']} (相关性 {result.get('score', 0)}): {summary}")
+        return '\n'.join(detail_lines)
+
+    @staticmethod
+    def _build_truncation_note(truncated_pages: list[str], omitted_pages: list[str]) -> str:
+        """构造上下文截断说明，插入到最终 prompt 顶部。"""
+        if not truncated_pages and not omitted_pages:
+            return ''
+
+        lines = ['注意：为保持 prompt 可控，部分页面内容已被截断或未包含在内。']
+        if truncated_pages:
+            lines.append(f"已截断页面：{', '.join(truncated_pages)}")
+        if omitted_pages:
+            lines.append(f"已省略页面：{', '.join(omitted_pages)}")
+        return '\n'.join(lines) + '\n'
 
     def get_suggested_insights(self, question: str, answer: str) -> list[str]:
         """从答案中提取可以作为 wiki 新页面的洞见"""
