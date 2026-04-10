@@ -19,7 +19,7 @@
 Wiki 页面应保持统一结构：标题、2 到 3 句摘要、`## 来源`、正文、`## 相关概念`，必要时保留“讨论与疑问”。相关主题使用 `[[概念名]]` 链接，并同步维护 `wiki/INDEX.md` 和 `wiki/INDEX.json`。输出文件继续使用 `YYYYMMDD_HHMM_问题摘要.md`；优质回答可以设计为回流到 `wiki/`，但当前 `archive` 仍属未完成能力。
 
 ## Coding Style & Testing
-遵循 PEP 8、4 空格缩进和 UTF-8。模块、函数、变量使用 `snake_case`，类名使用 `PascalCase`。保持职责分离，不要把 CLI、文件读写、检索和供应商分支混在一起；新增 LLM 后端时优先扩展 `sparrow_kar_knowledge/llm_client.py`。当前没有独立 `tests/` 目录，新增逻辑建议补到 `tests/test_<module>.py`，并至少验证 `build/search/ask/health` 中的一条主链路；涉及 LLM 的测试优先使用 Mock。
+核心思路是奥卡姆剃刀原理（如无必要，勿增实体），遵循 PEP 8、4 空格缩进和 UTF-8编码。模块、函数、变量使用 `snake_case`，类名使用 `PascalCase`。保持职责分离，不要把 CLI、文件读写、检索和供应商分支混在一起；新增 LLM 后端时优先扩展 `sparrow_kar_knowledge/llm_client.py`。当前没有独立 `tests/` 目录，新增逻辑建议补到 `tests/test_<module>.py`，并至少验证 `build/search/ask/health` 中的一条主链路；涉及 LLM 的测试优先使用 openai接口。
 
 ## Commit, PR, and Security
-提交信息建议用简短祈使句并带范围前缀，例如 `feat: add health report export`。PR 需写清变更目的、影响模块、已执行命令；若改了 CLI 输出、页面格式、索引结构或健康报告，请附示例输出。不要提交真实 API Key 或私有 `raw/` 内容，配置优先放环境变量或本地 `config/llm_config.json`。Windows 控制台若出现中文或 emoji 编码问题，先执行 `chcp 65001`，或设置 `$env:PYTHONIOENCODING='utf-8'`。
+提交信息建议用简短祈使句并带范围前缀，例如 `feat: add health report export`。PR 需写清变更目的、影响模块、已执行命令；若改了 CLI 输出、页面格式、索引结构或健康报告，请附示例输出。不要提交真实 API Key 或私有 `raw/` 内容，配置优先放环境变量或本地 `config/llm_config.json`。Windows powershell若出现中文或 emoji 编码问题，先执行 `chcp 65001`，或设置 `$env:PYTHONIOENCODING='utf-8'`，且忽略oh-my-posh的美化命令。

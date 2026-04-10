@@ -55,6 +55,149 @@ LLM 扮演"知识库管理员"的角色：
 
 ## 核心模块
 
+## UML 视图
+
+### 1. 核心类图
+
+```mermaid
+classDiagram
+    class CLI {
+        +main()
+    }
+
+    class WikiBuilder {
+        +build_full(clean, dry_run)
+        +update_incremental(dry_run)
+    }
+
+    class QASystem {
+        +answer_question(question, format_type, save)
+        +get_suggested_insights(question, answer)
+    }
+
+    class SearchEngine {
+        +build_index()
+        +search(query, limit)
+        +get_page_summary(page_name)
+    }
+
+    class HealthChecker {
+        +run_checks(auto_fix)
+        +check_broken_links()
+        +check_stale_pages()
+    }
+
+    class ArchiveManager {
+        +plan()
+        +archive()
+    }
+
+    class OutputFormatter {
+        +format_markdown(content, title, system_prompt)
+        +format_marp(content, title)
+        +format_json(data)
+        +save_answer(root, question, answer, format_type)
+    }
+
+    class LLMClient {
+        <<abstract>>
+        +answer(prompt, **kwargs)
+        +select_relevant_pages(question, page_summaries, top_k)
+        +summarize(texts)
+    }
+
+    class OpenAIClient
+    class AnthropicClient
+    class OllamaClient
+    class MockClient
+
+    CLI --> WikiBuilder
+    CLI --> QASystem
+    CLI --> HealthChecker
+    CLI --> ArchiveManager
+    QASystem --> SearchEngine
+    QASystem --> OutputFormatter
+    QASystem --> LLMClient
+    WikiBuilder --> LLMClient
+    HealthChecker --> LLMClient
+    ArchiveManager --> LLMClient
+    OpenAIClient --|> LLMClient
+    AnthropicClient --|> LLMClient
+    OllamaClient --|> LLMClient
+    MockClient --|> LLMClient
+```
+
+说明：
+- 这张图对应当前 CLI 主链路，体现命令路由、问答、构建、归档和健康检查之间的依赖关系。
+- `LLMClient` 是统一抽象层，所有具体后端都通过继承它接入主流程。
+
+### 2. ask 命令时序图
+
+```mermaid
+sequenceDiagram
+    participant User as 用户
+    participant CLI as cli.py
+    participant QA as QASystem
+    participant Search as SearchEngine
+    participant LLM as LLMClient
+    participant Out as OutputFormatter
+
+    User->>CLI: python kb.py ask "问题"
+    CLI->>CLI: 解析参数/预检配置/提醒 raw 待同步
+    CLI->>QA: answer_question(question)
+    QA->>Search: build_index()
+    QA->>Search: search(question)
+    Search-->>QA: 候选页面
+    QA->>LLM: select_relevant_pages(...)
+    LLM-->>QA: 精选页面
+    QA->>QA: 按预算截断上下文
+    QA->>LLM: answer(prompt)
+    alt LLM 成功
+        LLM-->>QA: 生成答案
+    else LLM 失败
+        QA->>QA: 退化为搜索摘要说明
+    end
+    QA->>Out: save_answer(...)
+    Out-->>QA: 输出文件路径
+    QA-->>CLI: 答案 + 路径
+    CLI-->>User: 打印结果
+```
+
+说明：
+- 图中包含当前实现里的上下文预算控制、失败降级和保存输出这三步。
+- 如果用户传 `--no-save`，则 `OutputFormatter.save_answer(...)` 这一步会被跳过。
+
+### 3. archive 命令时序图
+
+```mermaid
+sequenceDiagram
+    participant User as 用户
+    participant CLI as cli.py
+    participant AM as ArchiveManager
+    participant Selector as ArchiveSelector/LLMArchiveSelector
+    participant Wiki as wiki/*.md
+
+    User->>CLI: python kb.py archive [--yes]
+    CLI->>AM: plan()
+    AM->>Selector: select_pages(...) 
+    Selector-->>AM: 目标页面
+    AM-->>CLI: 归档预览计划
+    CLI-->>User: 展示输出摘要/目标页/已归档状态
+    alt 用户确认或 --yes
+        CLI->>AM: archive()
+        AM->>Wiki: 追加归档记录 + metadata
+        Wiki-->>AM: 写入完成
+        AM-->>CLI: 归档结果统计
+        CLI-->>User: 打印处理结果
+    else 用户取消
+        CLI-->>User: 取消归档
+    end
+```
+
+说明：
+- 这张图对应当前代码中的“先预览、后确认、再写入”流程。
+- 归档时会写入 `ARCHIVE_ID`、`source: ai-generated` 和 `archived_date`，用于幂等和来源追踪。
+
 ### 1. LLM 客户端 (`sparrow_kar_knowledge/llm_client.py`)
 
 **职责**：抽象不同 LLM 后端的接口
