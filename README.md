@@ -7,7 +7,9 @@
 - ✅ **完全自动化**：用户只需采集素材和提问，其他由 AI 完成
 - ✅ **多种 LLM 后端**：支持 OpenAI, Anthropic Claude, 本地 Ollama, 离线 Mock
 - ✅ **智能搜索**：倒排索引快速定位相关内容
+- ✅ **状态与自检**：支持 `status` 和 `doctor` 做本地状态查看与配置预检
 - ✅ **健康检查**：自动检测 wiki 中的问题（断链、孤立页面等）
+- ✅ **备份恢复**：支持从 `wiki_backup/` 恢复历史 wiki 页面并重建索引
 - ✅ **闭环知识流**：采集 → 整理 → 问答 → 演化
 - ✅ **可视化**：所有文件使用 Markdown，支持 Obsidian/VS Code
 
@@ -17,7 +19,8 @@
 知识库/
 ├── config/
 │   ├── KNOWLEDGE_BASE.md      # 知识库配置和规则（用户编辑）
-│   └── llm_config.json        # LLM 后端配置（可选）
+│   ├── llm_config.json        # LLM 后端配置（可选）
+│   └── llm_config.example.json # LLM 配置模板（init 自动生成）
 ├── raw/                       # 原始素材（LLM 只读）
 │   ├── article1.md
 │   ├── paper2.txt
@@ -48,7 +51,7 @@ cd ~/my_knowledge
 
 ### 2. 添加原始素材
 
-将你的文章、笔记、PDF 等放入 `raw/` 目录：
+将你的文章、笔记等 Markdown / 纯文本素材放入 `raw/` 目录：
 
 ```
 raw/
@@ -59,7 +62,7 @@ raw/
 
 ### 3. 配置 LLM
 
-创建 `config/llm_config.json` 文件配置 LLM 参数：
+初始化后会生成 `config/llm_config.example.json`。复制其内容到 `config/llm_config.json` 后再填写真实参数：
 
 ```json
 {
@@ -85,6 +88,12 @@ raw/
 
 ```bash
 export OPENAI_API_KEY="sk-..."
+```
+
+PowerShell:
+
+```powershell
+$env:OPENAI_API_KEY="sk-..."
 ```
 
 ### 4. 构建 Wiki
@@ -115,6 +124,17 @@ python kb.py search "异步编程 Coroutine"
 python kb.py health --backend openai --fix
 ```
 
+### 6. 查看状态与环境
+
+```bash
+# 查看知识库状态
+python kb.py status
+
+# 检查目录结构、配置文件和后端本地预检
+python kb.py doctor
+python kb.py doctor --backend openai
+```
+
 ## 📖 完整命令参考
 
 ### init - 初始化知识库
@@ -134,8 +154,30 @@ python kb.py init [路径] \
 
 **输出**：
 - `config/KNOWLEDGE_BASE.md` - 知识库配置文件
+- `config/llm_config.example.json` - LLM 配置模板
 - `wiki/INDEX.md` - 空索引
 - `config/`, `raw/`, `wiki/`, `outputs/`, `logs/`, `wiki_backup/` 目录
+
+---
+
+### status - 查看当前状态
+
+查看素材数、wiki 页面数、待同步文件、备份数量和关键索引文件状态。
+
+```bash
+python kb.py status --path .
+```
+
+---
+
+### doctor - 本地自检
+
+检查目录结构、知识库说明书、LLM 配置文件和指定后端的本地可用性。
+
+```bash
+python kb.py doctor --path .
+python kb.py doctor --path . --backend openai
+```
 
 ---
 
@@ -260,6 +302,17 @@ python kb.py archive --path . --backend openai
 ```
 系统会优先使用显式 `[[页面]]` 链接匹配目标页面；若提供 `--backend`，会先调用 LLM 在候选页面中精选目标；否则回退到本地规则匹配。最终会把内容追加到对应 wiki 页面的 `## 讨论与疑问`。
 
+---
+
+### restore - 恢复历史 wiki 备份
+
+先列出备份，再按目录名恢复。恢复时会覆盖当前 wiki 页面、重建 `INDEX.md` / `INDEX.json`，并清除上次更新时间戳。
+
+```bash
+python kb.py restore --path . --list
+python kb.py restore 20260415_120000 --path . --yes
+```
+
 ## 🔌 LLM 后端配置
 
 ### OpenAI
@@ -269,10 +322,20 @@ export OPENAI_API_KEY="sk-..."
 python kb.py build --backend openai
 ```
 
+```powershell
+$env:OPENAI_API_KEY="sk-..."
+python kb.py build --backend openai
+```
+
 ### Anthropic Claude
 
 ```bash
 export ANTHROPIC_API_KEY="sk-ant-..."
+python kb.py build --backend anthropic
+```
+
+```powershell
+$env:ANTHROPIC_API_KEY="sk-ant-..."
 python kb.py build --backend anthropic
 ```
 
@@ -355,6 +418,7 @@ python demo.py
 | `sparrow_kar_knowledge/health.py` | 健康检查 |
 | `sparrow_kar_knowledge/archive.py` | 输出归档回流到 wiki |
 | `sparrow_kar_knowledge/output_formatter.py` | 输出格式化（Markdown, MARP, JSON） |
+| `sparrow_kar_knowledge/cli.py` | CLI 命令、状态自检、备份恢复 |
 
 ## 📝 工作流程示例
 
@@ -389,6 +453,7 @@ raw/*.md → 扫描所有文件
 ## 🛡️ 安全与限制
 
 - ✅ 自动备份 wiki 到 `wiki_backup/`
+- ✅ 支持 `restore` 从备份恢复 wiki 页面
 - ✅ LLM 写操作前自动备份
 - ✅ 操作日志记录到 `logs/`
 - ✅ 基础重试和调用统计
@@ -433,6 +498,12 @@ pip install -r requirements.txt
 export OPENAI_API_KEY="sk-..."
 ```
 
+PowerShell:
+
+```powershell
+$env:OPENAI_API_KEY="sk-..."
+```
+
 ### Build 失败
 
 检查：
@@ -461,7 +532,7 @@ python kb.py ask "总结本周学习内容"
 
 ```bash
 python kb.py init ~/research --name "研究资料库"
-# 将论文、文章放入 raw/
+# 将 Markdown / 纯文本资料放入 raw/
 python kb.py build --backend anthropic
 python kb.py health --fix  # 检查一致性
 ```

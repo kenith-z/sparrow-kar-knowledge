@@ -16,6 +16,7 @@ from .constants import (
 )
 from .file_ops import read_text, write_text
 from .llm_client import LLMClient
+from .wiki_manager import rebuild_index_from_wiki
 
 
 EXCLUDED_WIKI_FILES = {
@@ -157,6 +158,8 @@ class ArchiveManager:
                 touched_pages.add(page_path.name)
 
         result.touched_pages = sorted(touched_pages)
+        if result.touched_pages:
+            rebuild_index_from_wiki(self.root)
         return result
 
     def plan(self) -> dict[str, list]:

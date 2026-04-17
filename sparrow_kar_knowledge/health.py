@@ -15,6 +15,7 @@ from .constants import (
 )
 from .file_ops import list_raw_files, read_text, write_text
 from .llm_client import LLMClient, LLMClientError
+from .wiki_manager import rebuild_index_from_wiki
 
 
 logger = logging.getLogger(__name__)
@@ -76,6 +77,7 @@ class HealthChecker:
         if auto_fix and self.issues:
             self.fixed_actions = self._attempt_fixes()
             if self.fixed_actions:
+                rebuild_index_from_wiki(self.root)
                 logger.info('检测到自动修复操作，重新执行健康检查...')
                 self._run_all_checks()
 

@@ -16,7 +16,8 @@ cd ~/my_kb
 ```
 my_kb/
 ├── config/
-│   └── KNOWLEDGE_BASE.md  # 配置文件（可编辑）
+│   ├── KNOWLEDGE_BASE.md        # 配置文件（可编辑）
+│   └── llm_config.example.json  # LLM 配置模板
 ├── raw/              # 放置你的原始文档
 ├── wiki/             # AI 维护的知识网络（自动生成）
 ├── outputs/          # 问答结果
@@ -26,7 +27,7 @@ my_kb/
 
 ## 2️⃣ 添加素材
 
-将你的文章、笔记、PDF 等放入 `raw/` 目录：
+将你的文章、笔记等 Markdown / 纯文本素材放入 `raw/` 目录：
 
 ```bash
 # 例如：
@@ -34,7 +35,7 @@ cp ~/Downloads/article.md ./raw/
 cp ~/Documents/note.txt ./raw/
 ```
 
-支持的格式：`.md`, `.txt`（可扩展 PDF、图片等）
+当前支持的格式：`.md`, `.txt`
 
 ## 3️⃣ 配置 LLM
 
@@ -42,7 +43,7 @@ cp ~/Documents/note.txt ./raw/
 
 ### 方式 A：使用配置文件（推荐）
 
-创建 `config/llm_config.json` 文件：
+初始化后会生成 `config/llm_config.example.json`。复制其内容到 `config/llm_config.json` 后再填写真实参数：
 
 ```json
 {
@@ -69,6 +70,13 @@ cp ~/Documents/note.txt ./raw/
 ```bash
 export OPENAI_API_KEY="sk-..."
 export ANTHROPIC_API_KEY="sk-ant-..."
+```
+
+PowerShell:
+
+```powershell
+$env:OPENAI_API_KEY="sk-..."
+$env:ANTHROPIC_API_KEY="sk-ant-..."
 ```
 
 ### 方式 C：本地 Ollama
@@ -162,7 +170,18 @@ python kb.py health --backend openai
 - `wiki/HEALTH_REPORT.md` - 可读格式
 - `wiki/HEALTH_REPORT.json` - 数据格式
 
-## 7️⃣ 查看生成的 Wiki
+## 7️⃣ 查看状态与自检
+
+```bash
+# 查看当前状态
+python kb.py status
+
+# 检查目录、配置和后端本地预检
+python kb.py doctor
+python kb.py doctor --backend openai
+```
+
+## 8️⃣ 查看生成的 Wiki
 
 打开你喜欢的 Markdown 编辑器查看 `wiki/` 目录：
 
@@ -199,6 +218,16 @@ python kb.py archive
 # 如需更智能的页面选择，可启用 LLM
 python kb.py archive --backend openai
 
+# 查看状态
+python kb.py status
+
+# 自检
+python kb.py doctor --backend openai
+
+# 列出和恢复备份
+python kb.py restore --list
+python kb.py restore 20260415_120000 --yes
+
 # 获取帮助
 python kb.py --help
 python kb.py [命令] --help
@@ -220,7 +249,7 @@ python kb.py search "Python"
 
 ```bash
 python kb.py init ~/articles --name "文章库"
-# 将所有文章放入 raw/
+# 将 Markdown / 纯文本文章放入 raw/
 python kb.py build --backend openai
 python kb.py ask "总结这个月的主要文章"
 ```
@@ -247,6 +276,10 @@ python kb.py health --fix  # 检查并修复问题
 ### "找不到 raw/ 目录中的文件"
 
 → 确保文件是 `.md` 或 `.txt` 格式
+
+### "想确认配置是不是正确"
+
+→ 运行 `python kb.py doctor`
 
 ### "build 速度很慢"
 
@@ -291,9 +324,6 @@ python kb.py --help
 # 查看具体命令的说明
 python kb.py build --help
 python kb.py ask --help
-
-# 查看完整文档
-cat README.md
 ```
 
 ---

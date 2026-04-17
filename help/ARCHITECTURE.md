@@ -436,12 +436,15 @@ ArchiveManager
 ```
 kb.py
 ├── init        → 初始化知识库
+├── status      → 查看知识库状态
+├── doctor      → 检查目录与配置
 ├── build       → 全量构建 wiki
 ├── update      → 增量更新 wiki
 ├── ask         → 提问
 ├── search      → 搜索
 ├── health      → 健康检查
-└── archive     → 归档输出
+├── archive     → 归档输出
+└── restore     → 恢复历史备份
 ```
 
 ## 数据流
@@ -643,6 +646,7 @@ cd ~/kb
 **生成的文件**：
 ```
 config/KNOWLEDGE_BASE.md
+config/llm_config.example.json
 raw/.gitkeep
 wiki/.gitkeep
 outputs/.gitkeep
@@ -654,7 +658,7 @@ wiki_backup/.gitkeep
 
 ```bash
 echo "# Python 基础" > raw/01.md
-echo "# 数据结构" > raw/02.md
+echo "数据结构速记" > raw/02.txt
 ```
 
 ### 3. 构建 Wiki
@@ -699,6 +703,7 @@ python kb.py health
 
 4. **定期备份**
    - wiki_backup/ 自动生成
+   - 可以通过 `python kb.py restore --list` 查看可恢复备份
    - 但建议额外备份到云存储
 
 5. **监测成本**
