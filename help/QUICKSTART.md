@@ -17,7 +17,9 @@ cd ~/my_kb
 my_kb/
 ├── config/
 │   ├── KNOWLEDGE_BASE.md        # 配置文件（可编辑）
-│   └── llm_config.example.json  # LLM 配置模板
+│   ├── llm_config.example.json  # LLM 配置模板
+│   ├── .last_update             # 最近一次 build/update 时间戳
+│   └── .raw_manifest.json       # raw 快照（自动维护）
 ├── raw/              # 放置你的原始文档
 ├── wiki/             # AI 维护的知识网络（自动生成）
 ├── outputs/          # 问答结果
@@ -49,15 +51,15 @@ cp ~/Documents/note.txt ./raw/
 {
   "openai": {
     "api_key": "sk-your-openai-key",
-    "model": "gpt-3.5-turbo",
+    "model": "gpt-5.4",
     "base_url": "https://api.openai.com/v1"
   },
   "anthropic": {
     "api_key": "sk-ant-your-anthropic-key",
-    "model": "claude-3-haiku-20240307"
+    "model": "claude-opus-4.1"
   },
   "ollama": {
-    "model": "llama2",
+    "model": "llama3.1",
     "base_url": "http://localhost:11434"
   }
 }
@@ -117,6 +119,14 @@ python kb.py build --backend anthropic
 python kb.py build --backend ollama
 python kb.py build --backend mock
 ```
+
+如果 `wiki/` 已经存在页面，执行 `build` 时会先要求你选择：
+1. 全部重新构建
+2. 降级为 `update`
+3. 取消本次构建
+
+日常新增和修改素材，优先运行 `python kb.py update`。
+只有在需要重做知识网络，或 `raw/` 发生删除、重命名、大范围重组时，再使用 `python kb.py build --clean`。
 
 系统会：
 1. ✅ 读取 `raw/` 中的所有文件
@@ -233,6 +243,10 @@ python kb.py --help
 python kb.py [命令] --help
 ```
 
+补充：
+- `update` 只处理新增或修改的 raw 文件。
+- 如果 raw 文件被删除或重命名，`update` 会拒绝继续，并提示改用 `python kb.py build --clean`。
+
 ## 🎯 常见场景
 
 ### 📖 构建学习笔记库
@@ -285,6 +299,12 @@ python kb.py health --fix  # 检查并修复问题
 
 → 这是正常的，长时间的 API 调用。可以使用 `--clean` 标志进行完全重建。
 
+### "build 开始前要求我选 1/2/3"
+
+→ 说明当前 `wiki/` 中已经有页面。
+→ 正常补充素材时选 `2`，降级为 `update`。
+→ 想完全重做 wiki 时选 `1`。
+
 ### "我只是想本地验证命令"
 
 → 使用 `--backend mock`，不依赖外部 API Key。
@@ -292,6 +312,11 @@ python kb.py health --fix  # 检查并修复问题
 ### "搜索结果为空"
 
 → 确保已运行过 `build` 命令，且 `wiki/` 目录中有 `.md` 文件
+
+### "update 提示需要改用 build --clean"
+
+→ 说明 `raw/` 中可能发生了删除或重命名。
+→ 这种结构性变化不会由 `update` 自动处理。
 
 ## 💡 提示与技巧
 

@@ -20,7 +20,9 @@
 ├── config/
 │   ├── KNOWLEDGE_BASE.md      # 知识库配置和规则（用户编辑）
 │   ├── llm_config.json        # LLM 后端配置（可选）
-│   └── llm_config.example.json # LLM 配置模板（init 自动生成）
+│   ├── llm_config.example.json # LLM 配置模板（init 自动生成）
+│   ├── .last_update           # 最近一次 build/update 时间戳（自动维护）
+│   └── .raw_manifest.json     # raw 快照（自动维护）
 ├── raw/                       # 原始素材（LLM 只读）
 │   ├── article1.md
 │   ├── paper2.txt
@@ -106,6 +108,14 @@ python kb.py build --backend openai
 python kb.py build --backend mock
 ```
 
+如果 `wiki/` 中已经有页面，`build` 会先二次确认，并提供 3 个选项：
+
+1. 全部重新构建
+2. 降级为 `update` 做增量更新
+3. 取消本次构建
+
+日常新增或修改素材时，优先使用 `update`。只有在你明确要重做知识网络，或者 `raw/` 发生删除、重命名、大范围重组时，再使用全量构建。
+
 ### 4. 提问与搜索
 
 ```bash
@@ -155,6 +165,8 @@ python kb.py init [路径] \
 **输出**：
 - `config/KNOWLEDGE_BASE.md` - 知识库配置文件
 - `config/llm_config.example.json` - LLM 配置模板
+- `config/.last_update` - 最近一次同步时间戳
+- `config/.raw_manifest.json` - raw 快照，用于增量更新保护
 - `wiki/INDEX.md` - 空索引
 - `config/`, `raw/`, `wiki/`, `outputs/`, `logs/`, `wiki_backup/` 目录
 
@@ -199,6 +211,12 @@ python kb.py build \
 - `--clean`: 构建前清空现有 wiki（会自动备份）
 - `--dry-run`: 只预览动作，不写入 wiki、索引、备份或时间戳
 
+**行为说明**：
+- 如果 `wiki/` 已有页面，交互环境下会先询问：
+  `1` 全部重新构建、`2` 降级为 `update`、`3` 取消。
+- 全量构建把本轮 LLM 产出的页面集合作为最终结果，未保留的旧页面会被清理。
+- 当 `raw/` 为空且选择重新构建时，会清空旧 wiki 页面并写出空索引。
+
 **输出**：
 - `wiki/` 下的 `.md` 文件（每个概念一个）
 - `wiki/INDEX.md` - 更新的总目录
@@ -218,6 +236,11 @@ python kb.py update --path . --backend openai --dry-run
 - `--path`: 知识库路径
 - `--backend`: LLM 后端：`openai`、`anthropic`、`ollama`、`mock`
 - `--dry-run`: 只预览动作，不写入 wiki、索引或时间戳
+
+**行为说明**：
+- `update` 依据 `config/.last_update` 和 `config/.raw_manifest.json` 判断哪些 raw 文件发生了新增或修改。
+- 如果检测到 raw 文件被删除或重命名，`update` 会直接拒绝继续，并提示改用 `python kb.py build --clean`。
+- 对于与现有 wiki 页面明显对应的增量内容，系统会优先更新原页面，而不是新建一个同主题页面。
 
 ---
 
@@ -245,6 +268,9 @@ python kb.py ask "你的问题" \
 2. LLM 精选最相关的 3-5 个页面
 3. 读取精选页面全文生成答案
 4. 保存到 `outputs/`
+
+**降级行为**：
+- 如果 LLM 调用失败，`ask` 会退化为返回本地搜索摘要，不会修改 `wiki/`。
 
 ---
 
@@ -289,6 +315,10 @@ python kb.py health \
 **选项**：
 - `--fix`: 尝试自动修复检测到的问题
 
+**补充说明**：
+- `--fix` 真正修改 wiki 页面后，会同步重建 `INDEX.md` / `INDEX.json`。
+- 页面矛盾检测依赖 LLM；如果调用失败，会自动跳过该检查项并继续生成报告。
+
 ---
 
 ### archive - 归档输出
@@ -300,13 +330,13 @@ python kb.py archive --path .
 # 或启用 LLM 精选目标页面
 python kb.py archive --path . --backend openai
 ```
-系统会优先使用显式 `[[页面]]` 链接匹配目标页面；若提供 `--backend`，会先调用 LLM 在候选页面中精选目标；否则回退到本地规则匹配。最终会把内容追加到对应 wiki 页面的 `## 讨论与疑问`。
+系统会优先使用显式 `[[页面]]` 链接匹配目标页面；若提供 `--backend`，会先调用 LLM 在候选页面中精选目标；否则回退到本地规则匹配。最终会把内容追加到对应 wiki 页面的 `## 讨论与疑问`，并同步重建索引。
 
 ---
 
 ### restore - 恢复历史 wiki 备份
 
-先列出备份，再按目录名恢复。恢复时会覆盖当前 wiki 页面、重建 `INDEX.md` / `INDEX.json`，并清除上次更新时间戳。
+先列出备份，再按目录名恢复。恢复前会先把当前 wiki 页面备份到新的 `*_before_restore` 目录；随后覆盖当前 wiki 页面、重建 `INDEX.md` / `INDEX.json`，并清除上次更新时间戳。
 
 ```bash
 python kb.py restore --path . --list
@@ -511,11 +541,22 @@ $env:OPENAI_API_KEY="sk-..."
 - LLM API 是否可用
 - 日志文件：`logs/` 目录
 
+如果 `wiki/` 已有页面，`build` 还会先要求你选择：
+- 重新构建
+- 降级为 `update`
+- 取消操作
+
 ### 搜索结果为空
 
 - 确保已运行 `build` 或 `update`
 - 检查 `wiki/` 目录是否有 `.md` 文件
 - 尝试使用不同的关键词
+
+### update 提示需要改用 build --clean
+
+- 这通常表示 `raw/` 中有文件被删除或重命名
+- `update` 不会自动处理这类结构性变化
+- 运行 `python kb.py build --clean` 重新收敛 wiki 与索引
 
 ## 📚 更多示例
 

@@ -220,7 +220,7 @@ sequenceDiagram
 ```
 
 **支持的后端**：
-- OpenAI GPT-3.5/GPT-4
+- OpenAI / OpenAI 兼容接口
 - Anthropic Claude
 - 本地 Ollama 模型
 - 离线 Mock 后端（用于命令链路验证）
@@ -276,11 +276,15 @@ WikiBuilder
 │   ├── 读取所有 raw/ 文件
 │   ├── 调用 LLM 进行聚类
 │   ├── 生成 wiki 页面
+│   ├── 把本轮页面集合作为 authoritative 结果
+│   ├── 清理未保留的旧页面
 │   └── 更新 INDEX 文件 / 输出 dry-run 预览
 │
 └── update_incremental()
     ├── 扫描 raw/ 变化
+    ├── 比较 .raw_manifest.json 检测删除/重命名
     ├── 仅处理新增/修改的文件
+    ├── 优先复用现有 wiki 页面做 update_page
     └── 避免全量重写 / 支持 dry-run 预览
 ```
 
@@ -384,6 +388,9 @@ HealthChecker
     └── 通过 LLM 检测潜在矛盾，失败时自动降级
 ```
 
+补充：
+- `health --fix` 修改页面后，会立即重建 `INDEX.md` / `INDEX.json`，保证索引与正文一致。
+
 **输出**：
 
 ```
@@ -426,6 +433,7 @@ ArchiveManager
 ├── 可选使用 LLM 在候选页面中精选目标
 ├── 回退到本地规则匹配页面
 ├── 追加到页面的 ## 讨论与疑问
+├── 写回后重建 INDEX.md / INDEX.json
 └── 通过归档标记保证幂等
 ```
 
@@ -438,7 +446,7 @@ kb.py
 ├── init        → 初始化知识库
 ├── status      → 查看知识库状态
 ├── doctor      → 检查目录与配置
-├── build       → 全量构建 wiki
+├── build       → 全量构建 wiki（已有页面时先确认）
 ├── update      → 增量更新 wiki
 ├── ask         → 提问
 ├── search      → 搜索
@@ -460,6 +468,7 @@ create_workspace()
     ↓
 initialize_knowledge_base()
 ├── 生成 config/KNOWLEDGE_BASE.md
+├── 生成 config/llm_config.example.json
 ├── 生成 wiki/INDEX.md
 └── 完成！
 ```
@@ -476,12 +485,18 @@ WikiBuilder.build_full()
 │   └── 输出：JSON 操作列表
 ├── 执行操作
 │   ├── 创建 wiki 页面
+│   ├── 清理未保留的旧页面
 │   ├── 提取摘要和关键词
 │   └── 生成 INDEX.json
 └── 更新索引
     ├── 写入 INDEX.md
     └── 写入 INDEX.json
 ```
+
+如果 `wiki/` 已有页面，CLI 会先给出三选一：
+1. 全部重新构建
+2. 降级为 `update`
+3. 取消本次 build
 
 ### 问答流程
 
@@ -535,6 +550,7 @@ SearchEngine.search(query)
 
 1. **增量更新**：
    - `update` 命令只处理变化的文件
+   - 如果 raw 有删除或重命名，会拒绝继续并提示使用 `build --clean`
    - 相比 `build` 速度快得多
 
 2. **索引预热**：
@@ -561,6 +577,7 @@ SearchEngine.search(query)
 - ✅ `wiki/` - LLM 读写
 - ✅ `outputs/` - LLM 写
 - ✅ `config/KNOWLEDGE_BASE.md` - 仅用户编辑
+- ✅ `config/.last_update` / `config/.raw_manifest.json` - 系统自动维护
 
 ### 日志记录
 
@@ -623,6 +640,7 @@ LOGS_DIR_NAME = 'logs'               # 日志文件夹
 BACKUP_DIR_NAME = 'wiki_backup'      # 备份文件夹
 CONFIG_DIR_NAME = 'config'           # 配置文件夹
 KNOWLEDGE_BASE_FILE = Path(CONFIG_DIR_NAME) / 'KNOWLEDGE_BASE.md'
+RAW_MANIFEST_FILE = Path(CONFIG_DIR_NAME) / '.raw_manifest.json'
 INDEX_FILE = 'INDEX.md'
 ```
 
@@ -647,6 +665,8 @@ cd ~/kb
 ```
 config/KNOWLEDGE_BASE.md
 config/llm_config.example.json
+config/.last_update（首次 build/update 后生成）
+config/.raw_manifest.json（首次 build/update 后生成）
 raw/.gitkeep
 wiki/.gitkeep
 outputs/.gitkeep
@@ -709,6 +729,7 @@ python kb.py health
 5. **监测成本**
    - 注意 API 调用次数
    - 使用增量更新而非重复 build
+   - 删除或重命名 raw 后，直接执行 `build --clean`
 
 ---
 
